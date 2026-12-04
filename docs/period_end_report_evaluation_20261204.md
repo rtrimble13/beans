@@ -103,6 +103,10 @@ analysis says more than one point estimate.
 
 ### 4. Defect: a back-dated economic balance sheet has look-ahead bias
 
+> **Status: fixed** on this branch. `forecast.forecast` takes `base_date`,
+> and `economic._run_rates` passes `inputs.as_of`. With the fix, the March 31
+> basis below is 2,724.00. Regression tests are in `tests/test_economic.py`.
+
 `economic.py:_run_rates` calls `forecast.forecast(...)` with no base date, so
 the income and spending run-rates always come from the lookback ending
 **today**. Only the position honours the configured `as_of`:

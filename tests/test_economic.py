@@ -149,6 +149,54 @@ def test_auto_uses_the_forecast_run_rate(led):
         Decimal("0.01"))
 
 
+def _monthly(led, months, salary, spend):
+    for when in months:
+        post(led, when, "salary",
+             ("Assets:Checking", salary), ("Income:Salary", -salary))
+        post(led, when, "rent",
+             ("Expenses:Housing:Rent", spend), ("Assets:Checking", -spend))
+
+
+def _auto_inputs(as_of, lookback=12):
+    return EconomicInputs(
+        as_of=as_of, discount_rate=Decimal("0.03"), lookback=lookback,
+        components={"income": Component("income", "auto"),
+                    "consumption": Component("consumption", "auto")})
+
+
+def test_back_dated_run_rate_ignores_later_history(led):
+    # A balance sheet as of April 1 may only be valued on what was known by
+    # April 1. Spending that happens afterwards must not move its run-rate,
+    # however long after the fact the report is produced.
+    _monthly(led, [date(2026, m, 15) for m in (1, 2, 3)], 600000, 200000)
+    inputs = _auto_inputs(date(2026, 4, 1))
+    before = economic._run_rates(led, inputs, False, False)
+    assert before == {"income": 600000, "consumption": 200000}
+
+    _monthly(led, [date(2026, m, 15) for m in (4, 5, 6)], 900000, 500000)
+    after = economic._run_rates(led, inputs, False, False)
+    assert after == before
+
+    data = economic.economic_balance_sheet(led, inputs)
+    assert data["monthly_income_basis"] == 600000
+    assert data["monthly_expense_basis"] == 200000
+    # The position is as of April 1 too: three months of net saving.
+    assert data["accounting_net_worth"] == 3 * (600000 - 200000)
+
+
+def test_run_rate_lookback_ends_before_as_of(led):
+    # The lookback window is anchored to as_of: moving as_of forward brings
+    # the later months into the basis.
+    _monthly(led, [date(2026, m, 15) for m in (1, 2, 3)], 600000, 200000)
+    _monthly(led, [date(2026, m, 15) for m in (4, 5, 6)], 600000, 500000)
+    early = economic._run_rates(led, _auto_inputs(date(2026, 4, 1), 3),
+                                False, False)
+    late = economic._run_rates(led, _auto_inputs(date(2026, 7, 1), 3),
+                               False, False)
+    assert early["consumption"] == 200000
+    assert late["consumption"] == 500000
+
+
 # -- markdown config document ------------------------------------------------
 
 

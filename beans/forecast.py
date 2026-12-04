@@ -19,6 +19,8 @@ the historical ones.
 
 from __future__ import annotations
 
+from datetime import date
+
 from beans import proforma, reports
 from beans.ledger import Ledger
 from beans.models import AccountType
@@ -95,13 +97,18 @@ def _collapse_drivers(detail: list[dict], level: int,
 
 def forecast(led: Ledger, months: int = 6, method: str = "average",
              lookback: int = 6, use_budget: bool = False,
-             use_recurring: bool = False, level: int | None = None) -> dict:
+             use_recurring: bool = False, level: int | None = None,
+             base_date: date | None = None) -> dict:
     """`level` rolls the projection drivers up to that many segments of
-    account name; the month-by-month figures are the same at every level."""
+    account name; the month-by-month figures are the same at every level.
+
+    `base_date` (default today) is the day the projection starts from: the
+    history window ends before it and the opening position is taken on it,
+    so a back-dated forecast sees nothing that happened afterwards."""
     reports.check_level(level)
     pf = proforma.project(led, months=months, method=method,
                           lookback=lookback, use_budget=use_budget,
-                          use_recurring=use_recurring)
+                          use_recurring=use_recurring, base_date=base_date)
     accounts = {a.id: a for a in led.accounts(include_closed=True)}
     buckets = _month_buckets(pf, accounts)
     empty = {"income": 0, "expenses": 0, "cash": 0, "net_worth": 0}

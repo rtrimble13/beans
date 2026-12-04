@@ -222,10 +222,15 @@ def _months_between(as_of: date, when: date) -> int:
 def _run_rates(led: Ledger, inputs: EconomicInputs, use_budget: bool,
                use_recurring: bool) -> dict[str, int]:
     """Monthly income and consumption run-rates (minor units), reusing the
-    forecast engine's one-month average projection."""
+    forecast engine's one-month average projection.
+
+    The projection starts at `as_of`, not today, so a back-dated balance
+    sheet is valued only on history it could have known: the lookback
+    window ends before `as_of`, never at today."""
     data = forecast.forecast(led, months=1, method="average",
                              lookback=inputs.lookback, use_budget=use_budget,
-                             use_recurring=use_recurring)
+                             use_recurring=use_recurring,
+                             base_date=inputs.as_of)
     row = data["months"][0]
     return {"income": row["income"], "consumption": row["expenses"]}
 

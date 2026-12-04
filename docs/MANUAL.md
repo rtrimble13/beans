@@ -1010,6 +1010,15 @@ inheritance**, **Bequests / obligations**. Each section has a `Mode:` line:
 **Precedence:** an explicit CLI flag overrides the document field, which
 overrides the `auto` estimate.
 
+**A back-dated `as_of` sees only its own past.** Set `as_of` to an earlier date,
+such as a quarter end, to restate the economic balance sheet as it stood then.
+Both the position and the `auto` run-rates are taken as of that date. The
+lookback window ends with the last month *before* the `as_of` month, the same
+way `forecast` treats the month it is run in. Nothing booked after `as_of`
+affects the result, so a report produced months later matches one produced on
+the day. Budgets and recurring rules are stored settings rather than history,
+so `--use-budget` and `--use-recurring` apply them as they stand today.
+
 ### Best practices
 
 - Start with `beans economic bs` (no file) for a one-line-of-thought estimate,
