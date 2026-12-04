@@ -1,0 +1,59 @@
+# Changelog
+
+Every release of `beans` (published on PyPI as `beans-ledger`), newest first. The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/) as described in [docs/versioning-and-releases.md](docs/versioning-and-releases.md). Each version's section is published as its GitHub release notes.
+
+## [Unreleased]
+
+## [1.2.1] - 2026-12-04
+
+### Fixed
+
+- `beans economic bs` and `npv` with an earlier `as_of` in the config document no longer value the balance sheet on later history. The income and consumption run-rates now come from the lookback window ending before `as_of`, the same date the position is taken on. Before this fix they always came from the window ending today. **Back-dated economic balance sheets move as a result.** Balance sheets dated today are unchanged.
+
+### Added
+
+- `forecast.forecast()` accepts `base_date`, the day a projection starts from. The default is still today.
+
+## [1.2.0] - 2026-10-16
+
+### Added
+
+- `beans forecast --report income|balance|cashflow|all`: the financial statements a projection implies, in the same layout as `beans report`, balancing to the cent and tying to one another.
+- `--level N` on `beans report income` and `beans forecast` rolls the statement's lines up to N segments of account name.
+
+### Changed
+
+- A parent account with its own balance now shows that balance on its own line in the statements.
+
+## [1.1.0] - 2026-09-07
+
+### Added
+
+- `beans archive`: rolls the books forward into a new, smaller ledger file, replacing each archived month with one summary entry while every period report returns the same figures. The original file is never touched.
+- `beans report trend`: income, expenses and per-account flows across N months or quarters, ending at the last complete period.
+- `beans categorize`: suggests a counter-account for each row of a bank CSV from the ledger's own history, with a confidence score.
+- Line-level statement reconciliation: `beans reconcile --statement FILE`.
+- `--json` on `beans import`.
+- The optional AI assistant, `beans ai ask` and `beans ai review` (`pip install beans-ledger[ai]`).
+- The optional MCP server, `beans mcp` and `beans-mcp`, for Claude Desktop, Claude Code and other MCP hosts (`pip install beans-ledger[mcp]`).
+- Agent skills for Claude Code: `beans-import`, `beans-report` and `beans-economic`.
+- The MIT license.
+
+### Fixed
+
+- Malformed AI tool calls no longer crash the `beans ai ask` loop, and tool errors are captured and reported.
+- Argument errors inside the shared tool runner are caught instead of exiting the AI or MCP process.
+
+## [1.0.1] - 2026-07-09
+
+### Changed
+
+- Published on PyPI as `beans-ledger`. The name `beans` was already taken. The import package and the `beans` command are unchanged.
+
+## [1.0.0] - 2026-07-09
+
+### Added
+
+- The first versioned release: the double-entry ledger; the income statement, balance sheet and direct-method statement of cash flows; budgets; forecasting; ratio analysis; reconciliation; recurring transactions; goals; period close; investments with FIFO lots; multi-currency accounts; CSV import; JSON and CSV export; backups and restore from a JSON export.
+- Current and non-current classification on the balance sheet, and amortizing loans.
+- The economic balance sheet: the present value of human capital and of future consumption, beside the accounting balance sheet.

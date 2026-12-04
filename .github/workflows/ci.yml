@@ -6,6 +6,30 @@ on:
   pull_request:
 
 jobs:
+  # The version gate: a pull request that changes what beans ships must raise
+  # __version__ and add its CHANGELOG.md section, because merging it to main
+  # releases it. See docs/versioning-and-releases.md.
+  version:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Full history and tags: the gate diffs against the base branch.
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: __version__ and CHANGELOG.md agree
+        run: python scripts/release.py validate
+      - name: Require a version bump and changelog entry for shipped changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python scripts/release.py check-versions --base "origin/${BASE_REF}"
+      - name: Show what merging would release
+        run: python scripts/release.py plan
+
   test:
     runs-on: ubuntu-latest
     strategy:

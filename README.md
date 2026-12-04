@@ -937,41 +937,30 @@ postings are debit-positive/credit-negative and must sum to zero.
 
 ## Versioning & releases
 
-`beans` uses [semantic versioning](https://semver.org/) with `vX.X.X` tags.
-The version lives in a single place — `beans/__init__.py` — and
-`pyproject.toml` reads it dynamically, so there's nothing to keep in sync by
-hand.
-
-Check the installed version any time:
+`beans` uses [semantic versioning](https://semver.org/). The version lives in
+one place, `__version__` in `beans/__init__.py`, and every release is described
+in [CHANGELOG.md](CHANGELOG.md). Check the installed version any time:
 
 ```sh
 beans --version
 ```
 
-**Cutting a release** is a two-step, tag-driven flow (see the
-[manual](docs/MANUAL.md#releasing--publishing) for full detail):
+**Releases are automatic.** A pull request that changes what `beans` ships
+raises the version and adds its changelog section; CI refuses it otherwise.
+Merging it to `main` publishes that version to
+[PyPI](https://pypi.org/project/beans-ledger/) (as `beans-ledger`, through
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/)) and creates the
+`vX.Y.Z` tag and GitHub release, with the changelog section as the notes.
+Nobody tags by hand.
 
 ```sh
-# 1. Bump the version, commit, and create an annotated vX.X.X tag.
-scripts/bump_version.py v1.2.3
-
-# 2. Push the commit and the tag. Pushing the tag is what triggers publishing.
-git push origin HEAD
-git push origin v1.2.3
+python scripts/release.py bump 1.2.2      # in your pull request: version + changelog
+python scripts/release.py check-versions  # the CI gate, locally
+python scripts/release.py plan            # what merging would release
 ```
 
-Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml),
-which:
-
-- builds the sdist and wheel and verifies the tag matches the package version,
-- creates a **GitHub Release** with an auto-generated **"What's Changed"**
-  section (categorised via [`.github/release.yml`](.github/release.yml)), and
-- publishes the distributions **directly to [PyPI](https://pypi.org/project/beans-ledger/)**
-  (as `beans-ledger`) using [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (OIDC —
-  no API tokens stored in the repo).
-
-`scripts/bump_version.py --show` prints the current version, and
-`--push` will push the commit and tag for you in one step.
+See [docs/versioning-and-releases.md](docs/versioning-and-releases.md) for what
+MAJOR, MINOR and PATCH mean here, pre-releases, and fixing a bad release.
 
 ## Bugs & feature requests
 

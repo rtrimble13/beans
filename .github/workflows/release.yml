@@ -1,64 +1,98 @@
-name: Release
-
-# Publishing is driven entirely by git tags. Pushing a tag that looks like a
-# version (v1.2.3, v2.0.0rc1, ...) builds the distributions, creates a GitHub
-# Release with auto-generated "What's Changed" notes, and publishes to PyPI
-# via Trusted Publishing (OIDC — no long-lived API token required).
+# Publishes beans when a new version reaches main.
 #
-# See docs/MANUAL.md ("Releasing & publishing") for the full workflow and the
-# one-time PyPI publisher setup.
+# The version is declared in beans/__init__.py and described in CHANGELOG.md;
+# CI's version gate makes every pull request that changes shipped files raise
+# both. On a push to main this workflow asks `scripts/release.py plan` whether
+# that version already has a v<version> tag. If it does, nothing happens. If
+# not, it tests and builds the distributions, publishes them to PyPI through
+# Trusted Publishing (OIDC, no stored token), and then creates the tag and the
+# GitHub release, with the changelog section as the notes. Nobody tags by
+# hand. See docs/versioning-and-releases.md.
+#
+# The file name and the `pypi` environment are what PyPI's trusted publisher
+# for beans-ledger is registered against: keep both.
+name: Release
 
 on:
   push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+[ab]*"
-      - "v[0-9]+.[0-9]+.[0-9]+rc*"
+    branches: [main]
+    paths:
+      - "beans/**"
+      - "pyproject.toml"
+      - "LICENSE"
+      - "CHANGELOG.md"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  # Never run two releases at once; never cancel one half-way.
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  build:
-    name: Build distributions
+  plan:
+    name: Plan
+    # A manual run from any other branch must not publish.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
+          # Full history and tags, so an already-released version is recognized.
           fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Verify the tag matches the package version
+      - name: Is this version already released?
+        id: plan
+        run: python scripts/release.py plan --github-output "$GITHUB_OUTPUT"
+
+  build:
+    name: Test and build ${{ needs.plan.outputs.tag }}
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev,ai,mcp,release]" --quiet
+      - name: Test
+        run: pytest -q
+      - name: Check the package reports the planned version
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          pip install -e . --quiet
           pkg_version="$(python -c 'import beans; print(beans.__version__)')"
-          tag_version="${GITHUB_REF_NAME#v}"
-          echo "Tag: ${tag_version}  Package: ${pkg_version}"
-          if [ "${pkg_version}" != "${tag_version}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package version ${pkg_version}. Run scripts/bump_version.py before tagging."
+          if [ "${pkg_version}" != "${VERSION}" ]; then
+            echo "::error::beans.__version__ is ${pkg_version}, the plan says ${VERSION}"
             exit 1
           fi
       - name: Build sdist and wheel
-        run: |
-          pip install build --quiet
-          python -m build
+        run: python -m build
       - name: Check the built distributions
-        run: |
-          pip install twine --quiet
-          twine check dist/*
+        run: twine check dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
 
   pypi-publish:
-    name: Publish to PyPI
-    needs: build
+    name: Publish ${{ needs.plan.outputs.tag }} to PyPI
+    needs: [plan, build]
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/beans-ledger/
+      url: https://pypi.org/project/beans-ledger/${{ needs.plan.outputs.version }}/
     permissions:
       # Required for Trusted Publishing (OIDC). No PyPI API token is stored.
       id-token: write
@@ -70,40 +104,30 @@ jobs:
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          # Make re-runs safe: don't fail if this version is already on PyPI.
+          # Re-runs are safe: a version already on PyPI is skipped.
           skip-existing: true
 
   github-release:
-    name: Create GitHub Release
-    # Runs only after PyPI publishing succeeds, so a released tag always has
-    # its distributions available on PyPI.
-    needs: [build, pypi-publish]
+    name: Tag and release ${{ needs.plan.outputs.tag }}
+    # Only after PyPI succeeds, so a tag always has its distributions on PyPI.
+    # Until this job succeeds the version has no tag, so re-running the
+    # workflow (or the next push to main) picks it up again.
+    needs: [plan, pypi-publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist/
-      - name: Create release with generated notes
+      - name: Create the tag and GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          prerelease=""
-          case "${TAG}" in
-            *a*|*b*|*rc*|*dev*) prerelease="--prerelease" ;;
-          esac
-          # Idempotent on re-run: create the release, or upload assets if it
-          # already exists.
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber dist/*
-          else
-            gh release create "${TAG}" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --title "${TAG}" \
-              --generate-notes \
-              ${prerelease} \
-              dist/*
-          fi
+        run: python scripts/release.py publish-github dist/*
