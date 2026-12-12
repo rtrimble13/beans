@@ -69,11 +69,13 @@ whichever job you have in front of you.
    split debit/credit columns, triage what the classifier is unsure about,
    dry-run, import, and prove the result against the statement to the cent.
 
-10. **[A trend briefing with Claude](10-reporting-skill.md)** — Use the
-    `beans-report` agent skill to read a year of history rather than one month:
-    assemble the series `beans` does not keep, separate a real grocery drift
-    from a one-off medical bill, catch an insurance payment that quietly
-    stopped, and see why a month in progress must never be trended.
+10. **[A trend briefing and a month-end report with Claude](10-reporting-skill.md)**
+    — Use the `beans-report` agent skill to read a year of history rather than
+    one month: assemble the series `beans` does not keep, separate a real
+    grocery drift from a one-off medical bill, catch an insurance payment that
+    quietly stopped, and see why a month in progress must never be trended.
+    Then produce August's month-end report in the standard format, with its
+    summary checked figure by figure.
 
 11. **[An economic balance sheet with Claude](11-economic-skill.md)** — Use the
     `beans-economic` agent skill to turn a plan into a document and then find

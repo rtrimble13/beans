@@ -8,9 +8,11 @@ ones your own statements show.
 - **`beans-import`** — gets statement activity into your ledger via
   `categorize`, `rule`, `import`, `reconcile`, through a review-first workflow.
   It writes, but never without showing you a dry run first.
-- **`beans-report`** — reads what is already there *across periods*: assembles
-  a series `beans` does not keep, separates real drift from one-off spikes and
-  noise, and writes a short ranked briefing. Strictly read-only.
+- **`beans-report`** — reads what is already there. It produces a standard
+  month-, quarter- or year-end report in a fixed markdown format, and it reads
+  *across periods*: it assembles a series `beans` does not keep, separates real
+  drift from one-off spikes and noise, and writes a short ranked briefing.
+  Strictly read-only.
 - **`beans-economic`** — looks *forward*: interviews you for the assumptions an
   economic balance sheet needs, writes a validated config document from your
   answers, and reports what the resulting figure actually depends on. Read-only
@@ -21,16 +23,17 @@ complementary and can be installed together:
 
 | | What it is | What it does | Writes? |
 |---|---|---|---|
-| **MCP server** (`beans mcp`) | A set of tools Claude can call | Answers questions about one period: statements, budgets, forecasts, ratios | Read-only by default |
+| **MCP server** (`beans mcp`) | A set of tools Claude can call | Answers questions about one period: a statement, a budget, a forecast, a ratio | Read-only by default |
 | **`beans-import` skill** | A procedure Claude follows | Gets a bank or card CSV into the ledger, categorized and reconciled | Yes — after you approve a dry run |
-| **`beans-report` skill** | A procedure Claude follows | Reads trends across many periods and briefs you on what changed | Never |
+| **`beans-report` skill** | A procedure Claude follows | Produces the standard month-, quarter- or year-end report; reads trends across many periods and briefs you on what changed | Never |
 | **`beans-economic` skill** | A procedure Claude follows | Builds an economic balance sheet from an interview and stress-tests it | Only a config document you approve |
 
 The dividing line is what each one is looking at: the **server reads** a period
-on demand, `beans-import` **writes** a statement in, `beans-report` **reads
-across time**, and `beans-economic` **reads forward** — the only one whose
-inputs are assumptions rather than records. A question about one month is the
-server's job; about the last twelve, `beans-report`'s; about the next twenty
+on demand, `beans-import` **writes** a statement in, `beans-report` **reports
+on a closed period and reads across time**, and `beans-economic` **reads forward** — the only one whose
+inputs are assumptions rather than records. A question about one figure is the
+server's job; a formal report on a month, quarter or year, or a question about
+the last twelve months, is `beans-report`'s; about the next twenty
 years, `beans-economic`'s.
 
 ---
@@ -130,7 +133,7 @@ any is missing, see [§5](#5-troubleshooting).
 
 Just ask. A skill's description is what triggers it, so ordinary phrasing works
 — and phrasing is also how you choose between them: a *file* going in is
-`beans-import`, a question about the *past* is `beans-report`, a question about
+`beans-import`, a report on a period or a question about the *past* is `beans-report`, a question about
 the *future* is `beans-economic`.
 
 ### `beans-import`
@@ -185,8 +188,54 @@ threshold, and the skill does not invent one.
 
 ### `beans-report`
 
+The skill has two modes. Ask for a **report** and you get the standard period
+report; ask what has been **happening** and you get a trend briefing. If a
+request could be either, such as "my monthly review", Claude asks which one
+you want.
+
+#### The period report
+
 ```
-run my monthly financial review — what's been happening?
+run my month-end report for November
+```
+```
+produce the Q3 2026 report
+```
+```
+year-end report for 2025, with my economic balance sheet from ~/plan.md
+```
+
+What Claude will do, in order:
+
+1. **Build** — run `period_report.py build`, which gathers the period, the
+   prior period, the same period a year earlier and the trailing twelve months
+   from `beans --json` and writes the report in a fixed format: key figures,
+   income statement, balance sheet, cash flow, ratios and risk measures,
+   budget variance, the economic balance sheet when you name a config, caveats
+   and the exact commands used. A period that has not ended is refused, and the
+   last complete one is offered instead.
+2. **Read it** — the generated sections, caveats first.
+3. **Write the executive summary** — one headline and up to five ranked
+   findings, in the one slot the script leaves open. Every figure is copied from
+   the tables below it; nothing is computed in prose.
+4. **Check** — run `period_report.py check`, which fails the report if the
+   summary quotes a figure the report does not show, if its shape is wrong, or
+   if any generated section was edited. Claude hands over the file only once
+   it passes.
+
+You can run the script yourself, without Claude:
+
+```bash
+python ~/.claude/skills/beans-report/scripts/period_report.py build --period 2026-11 -o report-2026-11.md
+```
+
+The summary slot then reads "Not written yet", and `check` fails until it is
+filled.
+
+#### The trend briefing
+
+```
+what's been happening with my money over the last year?
 ```
 ```
 are my expenses creeping up, or was that just a bad month?
@@ -216,6 +265,12 @@ What Claude will do, in order:
 ### What `beans-report` will not do
 
 Also guardrails, not preferences:
+
+- **Never hand-write or edit the period report's tables.** They come from the
+  script, so every report has the same format; a change to the format is a
+  change to the script.
+- **Never put a figure in the summary that the report does not show.** `check`
+  enforces it.
 
 - **Never trend a period that has not fully elapsed.** On the 4th of the month,
   that month shows four days of spending and often no salary at all. Run it into
@@ -325,7 +380,9 @@ have Claude reading around your Windows profile.
 |---|---|
 | `/skills` does not list a skill | Check `ls -l ~/.claude/skills/`. A dangling symlink means the checkout moved — re-run the install script, or use `--copy`. Restart Claude Code after installing. |
 | Claude answers about importing but does not follow the workflow | The skill did not trigger. Say what you want in terms of the ledger — "import this into beans", "categorize this statement" — rather than asking about the file in the abstract. |
-| Claude answers a trend question from one period | `beans-report` did not trigger. Ask about a span of time — "over the last year", "what's been changing", "run my monthly review" — rather than naming a single month. |
+| A month-end report is refused | The month has not ended yet: the report covers complete periods only. Ask for the previous month, or ask explicitly for "the month so far", which builds a report marked PARTIAL. |
+| `check` fails on a report you edited | The tables are fingerprinted. Rebuild with `period_report.py build` and rewrite the summary; to change the format itself, change the script. |
+| Claude answers a trend question from one period | `beans-report` did not trigger. Ask about a span of time — "over the last year", "what's been changing" — rather than naming a single month. |
 | `beans-report` says most of your window predates the first transaction | Expected on a young ledger. Ask for fewer periods; a trend needs three at minimum and reads reliably from six. |
 | `beans-report` refuses to give category trends | Too much spending is in `Expenses:Other`. Categorize it (`beans categorize`, or the `beans-import` skill) and re-run; totals-level findings are still available meanwhile. |
 | A trend briefing looks wrong for the current month | It excludes the month in progress on purpose — a part-elapsed period is not comparable. See §3. |
@@ -354,6 +411,8 @@ SKILL=~/.claude/skills/beans-report
 python3 $SKILL/scripts/preflight.py --months 12       # exit 1 means a blocker
 python3 $SKILL/scripts/series.py --months 12 -o work/series.json
 python3 $SKILL/scripts/trend.py work/series.json
+python3 $SKILL/scripts/period_report.py build --period last-month -o work/report.md
+python3 $SKILL/scripts/period_report.py check work/report.md   # after the summary is written
 
 SKILL=~/.claude/skills/beans-economic
 python3 $SKILL/scripts/preflight.py                    # what is known vs assumed
@@ -387,9 +446,11 @@ tells you whether your ledger can support a trend read at all.
 ├── references/
 │   ├── method.md                   reading a series without lying to yourself
 │   ├── inference-playbook.md       named patterns and what each implies
+│   ├── period-report.md            the report format, and writing its summary
 │   └── command-reference.md        the read-only report surface
 └── scripts/
     ├── beans_io.py                 read-only command whitelist, periods, money
+    ├── period_report.py            build and check the standard period report
     ├── preflight.py                can this ledger support a trend read?
     ├── series.py                   gather N periods into one series
     └── trend.py                    classify drift / step / one-off / …
@@ -416,5 +477,5 @@ writing.
 
 For start-to-finish walkthroughs with runnable sample data, see the
 [import vignette](vignettes/09-claude-skill.md), the
-[trend-briefing vignette](vignettes/10-reporting-skill.md) and the
+[reporting vignette](vignettes/10-reporting-skill.md) and the
 [economic balance sheet vignette](vignettes/11-economic-skill.md).

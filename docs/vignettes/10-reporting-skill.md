@@ -1,10 +1,12 @@
-# A trend briefing with Claude
+# A trend briefing and a month-end report with Claude
 
 **What you'll accomplish:** hand Claude a year of ledger history and get back
 four findings that matter — a grocery drift hiding under normal noise, a raise
 that arrived as a step, one large bill that is *not* a trend, and an insurance
-payment that quietly stopped and nobody noticed. You'll use the `beans-report`
-**agent skill** for Claude Code, and you'll run every command it runs.
+payment that quietly stopped and nobody noticed. Then produce August's
+month-end report from the same books, in the standard format, and see what one
+period can and cannot tell you. You'll use the `beans-report` **agent skill**
+for Claude Code, and you'll run every command it runs.
 
 **Prerequisites:** [Getting started](01-getting-started.md). Helpful but not
 required: [Budgeting a month](02-budgeting-a-month.md) and
@@ -145,13 +147,16 @@ what the rest of this walkthrough is.
 ## 1. Ask
 
 ```
-run my monthly financial review against /tmp/trend-demo.db — what's been happening?
+what's been happening over the last year in /tmp/trend-demo.db?
 ```
 
 The skill triggers on the *span*: "what's been happening", "over the last
-year", "is X creeping up". A question about one month ("what did I spend in
-August?") is answered directly instead — that's what `beans report` and the
-MCP server are for.
+year", "is X creeping up". A question for one figure ("what did I spend on
+groceries in August?") is answered directly instead — that's what `beans
+report` and the MCP server are for. A request for a *report* on one period is
+the skill's other mode, and [section 7](#7-the-month-end-report--one-period-in-a-standard-format)
+shows it. If you ask for something that could be either, such as "my monthly
+review", the skill asks which one you mean.
 
 ## 2. Preflight — can this ledger support a trend read?
 
@@ -385,15 +390,137 @@ Not licensed financial advice.
 Four findings. Each names its classification, its figure, and its window; each
 ends in something you can do; none was computed in prose.
 
+## 7. The month-end report — one period, in a standard format
+
+A briefing answers *what has been changing*. Sometimes you want something else:
+the same document every month, in the same order, that you can file and set
+beside last month's. That is the skill's other mode.
+
+```
+run my month-end report against /tmp/trend-demo.db
+```
+
+It is still 4 September, so the skill first checks which month is over.
+September is not, and the script refuses it outright:
+
+```sh
+./period_report.py build --period 2026-09 -f /tmp/trend-demo.db
+```
+
+```text
+period_report: September 2026 is not over (it ends 2026-09-30; today is 2026-09-04). A period report covers a complete period. Use --period last-month, or pass --allow-partial to produce one marked PARTIAL.
+```
+
+That refusal is the same rule as in section 2, applied to one period. The skill
+offers August instead and builds it:
+
+```sh
+./period_report.py build --period 2026-08 -f /tmp/trend-demo.db -o /tmp/report-2026-08.md
+```
+
+The script runs thirteen read-only commands and writes every section except
+the first. The top of the report looks like this:
+
+```text
+# Month-end financial report — August 2026
+
+| Report |  |
+|:---|:---|
+| Period | August 2026 (2026-08-01 to 2026-08-31) |
+| Compared with | July 2026 (prior period) |
+| Currency | USD |
+| Books | open |
+…
+
+## 2. Key figures
+
+| Measure | Value | Basis |
+|:---|---:|:---|
+| Income | 6,600.00 | this period |
+| Expenses | 2,977.00 | this period |
+| Net income | 3,623.00 | this period |
+| Savings rate | 54.9% | this period |
+| Savings rate | 50.1% | trailing 12 months |
+| Net worth | 64,942.00 | as of 2026-08-31 |
+| Change in net worth | +3,623.00 | since 2026-07-31 |
+| Cash and equivalents | 66,842.00 | as of 2026-08-31 |
+| Liquidity runway | 21.2 months | trailing 12-month expenses |
+| Debt / assets | 2.8% | as of 2026-08-31 |
+```
+
+Below that come the income statement, the classified balance sheet, the cash
+flow statement with its tie-out, ratios and stability measures, budget
+variance, the caveats and the list of commands. Section 9 is worth reading
+first:
+
+```text
+- The books are open for this period: its figures can still change. Close them with `beans period close 2026-08-31` once reconciled.
+- No comparison with August 2025: the ledger records no income or expenses in it.
+- One month's savings rate and runway can swing on a single large bill, so the key figures use the trailing twelve months for both.
+```
+
+The demo ledger's history begins with opening balances on 1 August 2025, so
+"August a year ago" exists as a date range but holds no activity. A column of
+zeros there would make every line look like a new expense. The script leaves
+the column out instead and says why.
+
+### The one section Claude writes
+
+Section 1 is an empty slot. Claude writes a headline and up to five ranked
+findings there, and copies every figure from the tables below:
+
+```text
+**Headline:** August kept 3,623.00 of 6,600.00 income, a 54.9% savings rate, and net worth rose +3,623.00 to 64,942.00.
+
+1. Spending rose +52.00 on July to 2,977.00, almost all of it utilities: +53.00, to 206.00. Groceries eased -9.00 to 746.00.
+2. The trailing twelve-month savings rate is 50.1%, below August's 54.9%. The weakest month in that window was 2026-03, at 1,140.00.
+3. Liquidity runway is 21.2 months of trailing expenses, and debt is 2.8% of assets.
+```
+
+Then the skill runs `check` before handing the file over:
+
+```sh
+./period_report.py check /tmp/report-2026-08.md
+```
+
+```text
+✓ /tmp/report-2026-08.md is a valid beans-period-report/1.0 report
+```
+
+`check` is not a formality. Change the utilities rise to `+55.00`, a figure the
+report never prints, and edit one cell of the income statement:
+
+```text
+✗ a generated section was edited. Only the executive summary may change; regenerate with `build` and rewrite the summary
+✗ the summary cites 55.00, which appears nowhere in the report: cite a figure the report shows instead of computing one
+```
+
+A summary can be badly written and still pass. It cannot quote a number the
+report does not show, and nobody can quietly adjust a table.
+
+### What one period cannot see
+
+The insurance payment that stopped in April appears nowhere in this report. It
+was absent in July and in August, so the income statement has no line for it,
+and nothing in one month says that a line *should* be there. The report is the
+right document to file each month. The briefing is the one that notices what
+stopped. Run the briefing quarterly, or whenever the report's numbers surprise
+you.
+
 ## What you actually got — and what it refused to do
 
 You got the series `beans` does not keep, read with rules that are written
-down. And the skill declined, without being asked, to:
+down, and a month-end report in a format that will not drift from one month to
+the next. And the skill declined, without being asked, to:
 
 - trend the month in progress, or report its $0 income as a fall;
 - call the $2,400 medical bill a trend, or let it drag the grocery slope;
 - report the lapsed insurance payment as a saving;
 - list all nine moving accounts when four of them mattered;
+- report on September before it ended, or compare August with a year-ago
+  month that held no activity;
+- quote a figure in the report's summary that the report does not show, or
+  touch a generated table;
 - write anything to your ledger — not a budget, not a rule, not a period close.
 
 If any of that seems obvious, run the numbers through a spreadsheet including
@@ -406,6 +533,11 @@ September and see which conclusion you reach first.
   short window, an acceleration reads as flat on a long one.
 - **Quarters.** `--grain quarter --periods 8` for two years, which is the
   minimum before saying anything about seasonality.
+- **Quarter-end and year-end.** `--period 2026-Q3` and `--period 2025` build the
+  same report for a quarter or a year. At year end, add
+  `--economic plan.md` to include the economic balance sheet, valued as of
+  31 December on a copy of your config; the
+  [economic vignette](11-economic-skill.md) builds that config.
 - **Keep the briefings.** Ask Claude to write each month's to a dated file. The
   payoff is the *next* run, which reads the previous one and closes the loop —
   "last month I flagged rising groceries; they rose another $9."
@@ -419,5 +551,5 @@ September and see which conclusion you reach first.
 Cleanup:
 
 ```sh
-rm /tmp/trend-demo.db /tmp/series.json
+rm /tmp/trend-demo.db /tmp/series.json /tmp/report-2026-08.md
 ```

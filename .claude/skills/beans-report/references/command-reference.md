@@ -20,6 +20,7 @@ skill leans on.
 | `analyze` | one period, plus position as of its end | no |
 | `budget report` | one period | no |
 | `forecast` | forward projection | forward only |
+| `economic bs` | present-value balance sheet as of the config's `as_of` | no |
 | `networth` | month-end rollup | **yes** — assets, liabilities and net worth only |
 | **`report trend`** | income, expenses, net and every account across N periods | **yes** — this is the series |
 
@@ -31,6 +32,26 @@ older beans it has no such command, so the script falls back to running
 **There is still no ratio series** — `analyze` is per-period — which is why
 `--ratios` costs one call per period.
 
+## Who runs what
+
+The period report (Mode A) runs none of these by hand: `period_report.py build`
+runs them, records each exact command in the report's Sources section, and
+derives every figure from their JSON. Run a command directly only to answer
+a question the report raises, and quote the answer as coming from that
+command, not from the report. The trend briefing (Mode B) runs the series
+through `series.py` and drills in with the commands below.
+
+| Report section | Command `period_report.py` runs |
+|---|---|
+| Key figures, Ratios | `analyze --from START --to END`, for the period, the prior period and the trailing 12 months |
+| Income statement | `report income --from START --to END` for the period, the prior period and the year-ago period |
+| Balance sheet | `report balance --date END` for the period end and the prior end |
+| Cash flow | `report cashflow --from START --to END` |
+| Stability | `report trend --grain month --periods 12 --end M` |
+| Budget | `budget report --from START --to END` |
+| Economic balance sheet | `economic bs --file COPY` (a copy of the config with `as_of` set to the period end) |
+| Caveats | `status` (books closed through) and `account list` |
+
 ## Period grammar
 
 Accepted by `--period` everywhere: `all`, `ytd`, `this-month`, `last-month`,
@@ -41,6 +62,10 @@ Accepted by `--period` everywhere: `all`, `ytd`, `this-month`, `last-month`,
 series is reproducible tomorrow. The relative names (`this-month`,
 `this-quarter`) resolve against today and **truncate at today**, which is the
 partial-period trap — see `method.md`.
+
+`--from START --to END` is what `period_report.py` passes for every period.
+It is absolute like `YYYY-MM`, it ends a partial report at today, and it
+expresses the trailing 12 months, which no named period can.
 
 `report income --period all --compare` degrades gracefully: it prints the
 statement and notes that a comparison is unavailable for an unbounded period.
@@ -126,6 +151,17 @@ two are what Phase 3 reconciles actuals against.
 Projection plus per-account drivers under `accounts`, each with the monthly
 basis and how it was derived. Compare that basis against a drifting account's
 latest level — see the stale-basis pattern in the playbook.
+
+### `economic bs --file CONFIG`
+The holistic balance sheet: ledger net worth plus present values of human
+capital, pensions and inheritances, less present values of future
+consumption, bequests and obligations. Every figure rests on the config's
+assumptions (discount rate, horizons, growth, inflation), which the JSON
+echoes. It values as of the config's `as_of` row, and the run-rates look back
+from that date, so a back-dated config sees no later activity. The skill
+never edits the user's config: `period_report.py --economic` writes a
+dated copy to a temporary directory and leaves the original untouched.
+Building or changing the config is the beans-economic skill's job.
 
 ### `register <account> --period P`, `search <text>`, `tx list`
 Transaction-level, and they carry payee and description text. Aggregates first;
