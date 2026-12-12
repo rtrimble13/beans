@@ -29,6 +29,7 @@ READ_ONLY_PREFIXES = frozenset({
     ("report", "cashflow"), ("report", "cf"),
     ("report", "trial"), ("report", "tb"), ("report", "trend"),
     ("analyze",), ("networth",), ("status",), ("forecast",),
+    ("economic", "bs"), ("economic", "npv"),
     ("budget", "report"), ("budget", "list"),
     ("account", "list"), ("recur", "list"), ("goal", "list"),
     ("loan", "list"), ("invest", "list"), ("price", "list"),

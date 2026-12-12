@@ -2178,6 +2178,12 @@ beans ai review --focus trend
 beans ai review --json | jq .concerns
 ```
 
+The briefing is prose, and its layout is the model's. For a document in a
+fixed format to file at each month, quarter or year end, use the
+`beans-report` agent skill's period report instead. A script generates its
+tables, and the skill writes only a short summary that is checked figure by
+figure against them. See the [skill setup guide](claude-skill-setup.md).
+
 ### `ai config`
 
 ```

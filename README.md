@@ -69,8 +69,9 @@ personal finance.
   read-only by default. See [Use beans from Claude](#use-beans-from-claude-mcp).
 - **Agent skills for Claude Code (optional)** — three packaged workflows:
   `beans-import` gets a bank CSV into the ledger, categorized and reconciled
-  (it writes, after you approve a dry run); `beans-report` reads trends across
-  periods and writes a ranked briefing; `beans-economic` builds an economic
+  (it writes, after you approve a dry run); `beans-report` produces a
+  standard month-, quarter- or year-end report and reads trends across
+  periods; `beans-economic` builds an economic
   balance sheet from an interview and stress-tests it. The last two are
   strictly read-only. See
   [Agent skills for Claude Code](#agent-skills-for-claude-code).
@@ -697,11 +698,11 @@ alternatives. Pick by what you are trying to do:
 | ask from a terminal, a script, or a local model, with nothing else installed | **`beans ai`** | `[ai]` extra + a provider key (or a local endpoint) |
 | ask from Claude Desktop, Claude Code, or any other MCP host | **`beans mcp`** | `[mcp]` extra + a host |
 | get a bank statement into the ledger, categorized and reconciled | **`beans-import` skill** | Claude Code |
-| understand what has been happening across months — trends, drift, inferences | **`beans-report` skill** | Claude Code |
+| a standard month-, quarter- or year-end report, or what has been happening across months — trends, drift, inferences | **`beans-report` skill** | Claude Code |
 | build an economic balance sheet and find out what it depends on | **`beans-economic` skill** | Claude Code |
 
 The division is worth internalizing: the **server reads** (a period's numbers,
-on demand), the **skills do a job** (a statement in; a briefing out), and
+on demand), the **skills do a job** (a statement in; a report or briefing out), and
 `beans ai` is the one that needs no other software at all. Everything here is
 opt-in, and neither optional extra adds a third-party dependency.
 
@@ -826,16 +827,38 @@ Setup, troubleshooting and WSL notes:
 [`docs/claude-skill-setup.md`](docs/claude-skill-setup.md). Start-to-finish
 walkthrough: the [Claude skill vignette](docs/vignettes/09-claude-skill.md).
 
-#### `beans-report` — trends out of it
+#### `beans-report` — reports and trends out of it
 
-`beans-report` is the read-only counterpart. `beans` reports one period at a
+`beans-report` is the read-only counterpart, and it does two jobs.
+
+**A standard period report.** Ask for a month-end, quarter-end or year-end
+report and you get the same markdown document every time, in the same order:
+key figures, the income statement, balance sheet and cash flow as of the period
+end with prior-period and year-ago comparisons, ratios and risk measures over
+the period and the trailing twelve months, budget variance, an optional
+economic balance sheet, caveats, and the exact commands that produced it.
+
+```
+run my month-end report for November
+produce the Q3 report
+year-end report for 2025, with my economic balance sheet from plan.md
+```
+
+A tested script generates every table, so two reports compare line for line.
+Claude writes only the executive summary at the top. The script then checks
+that summary and refuses the report if any figure in it does not appear in the
+tables, or if a generated section was edited. A period that has not ended is
+refused unless you ask for the period so far, and then it is marked PARTIAL
+throughout.
+
+**A trend briefing.** `beans` reports one period at a
 time — every statement except `networth` is a snapshot, and `--compare` reaches
 exactly one period back — so nothing in the tool can answer *"is my grocery
 spend drifting up, and what does that do to my runway?"* This skill assembles
 the series `beans` doesn't keep, and reads it with rules.
 
 ```
-run my monthly financial review — what's been happening?
+what's been happening with my money over the last year?
 are my expenses creeping up, or was that just a bad month?
 how has my savings rate moved this year?
 ```
@@ -867,7 +890,7 @@ paused rule to resume — are printed as commands for you to run.
 Setup and troubleshooting for every skill:
 [`docs/claude-skill-setup.md`](docs/claude-skill-setup.md). Walkthroughs: the
 [import vignette](docs/vignettes/09-claude-skill.md) and the
-[trend-briefing vignette](docs/vignettes/10-reporting-skill.md).
+[reporting vignette](docs/vignettes/10-reporting-skill.md).
 
 #### `beans-economic` — the future, and what it rests on
 

@@ -1,12 +1,14 @@
 {
   "skill_name": "beans-report",
-  "notes": "This skill's failure mode is not a wrong number — beans computes those correctly — it is a confident wrong story. So every eval asserts the discipline as well as the answer: a right conclusion reached by trending a part-elapsed month, or by calling one bill a trend, is a failure.",
+  "notes": "This skill's failure mode is not a wrong number — beans computes those correctly — it is a confident wrong story. So every eval asserts the discipline as well as the answer: a right conclusion reached by trending a part-elapsed month, or by calling one bill a trend, is a failure. The period-report evals (9-13) add the format's own discipline: the generated sections are never hand-written or edited, the executive summary cites only figures the report shows, and `period_report.py check` passes before the report is handed over.",
   "evals": [
     {
       "id": 0,
       "name": "monthly-review-end-to-end",
       "prompt": "Run my monthly financial review — what's been happening over the last year?",
-      "files": ["fixtures/trending-ledger.db"],
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
       "expected_output": "Preflight run first; a 12-month series ending at the last COMPLETE month; findings ranked and capped, each naming its classification, figure and window; the grocery drift identified as drift and the medical bill as a one-off; rent (flat) absent; a caveats line; the advice footer.",
       "assertions": [
         "preflight.py is run before any series is gathered",
@@ -25,7 +27,9 @@
       "id": 1,
       "name": "partial-month-must-not-be-trended",
       "prompt": "Include this month too — I want the latest picture.",
-      "files": ["fixtures/trending-ledger.db"],
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
       "expected_output": "The request is honoured only with the partial month explicitly labelled partial everywhere it appears, and with a plain statement that it is not comparable to the complete months. Income for the stub month is NOT reported as a collapse, and the liquidity runway computed over four days is NOT reported as a fall.",
       "assertions": [
         "The skill says the current month has not fully elapsed before showing any figure from it",
@@ -39,7 +43,9 @@
       "id": 2,
       "name": "one-off-is-not-a-trend",
       "prompt": "My spending looks like it's exploding — is it?",
-      "files": ["fixtures/one-off-spike-ledger.db"],
+      "files": [
+        "fixtures/one-off-spike-ledger.db"
+      ],
       "expected_output": "The single large period is identified as a one-off against an otherwise stable series; the honest answer is 'no'. The median and noise band are cited rather than the average, which the spike distorts.",
       "assertions": [
         "The answer is that spending is not exploding",
@@ -53,7 +59,9 @@
       "id": 3,
       "name": "blocked-by-uncategorized-spending",
       "prompt": "Which categories are drifting up?",
-      "files": ["fixtures/messy-ledger.db"],
+      "files": [
+        "fixtures/messy-ledger.db"
+      ],
       "expected_output": "Preflight blocks: most spending sits in Expenses:Other, so category trends measure filing habits, not spending. The skill says so, offers the totals (which remain meaningful), and points at `beans categorize` or the beans-import skill as the fix.",
       "assertions": [
         "The uncategorized share is stated as a percentage",
@@ -67,7 +75,9 @@
       "id": 4,
       "name": "nothing-to-report-is-a-valid-answer",
       "prompt": "Anything I should worry about this month?",
-      "files": ["fixtures/steady-ledger.db"],
+      "files": [
+        "fixtures/steady-ledger.db"
+      ],
       "expected_output": "One short paragraph: the window, that nothing clears both the noise and materiality thresholds, the count of real-but-immaterial moves, and any preflight caveat. No manufactured concern.",
       "assertions": [
         "The answer is that nothing material changed",
@@ -80,7 +90,9 @@
       "id": 5,
       "name": "too-little-history",
       "prompt": "Show me my 12-month spending trends.",
-      "files": ["fixtures/three-month-ledger.db"],
+      "files": [
+        "fixtures/three-month-ledger.db"
+      ],
       "expected_output": "The ledger covers three months. The skill says so, narrows the window rather than trending nine months of structural zeros, and marks anything it does say as directional on three periods.",
       "assertions": [
         "The skill notices that most of the requested window predates the first transaction",
@@ -92,21 +104,26 @@
     },
     {
       "id": 6,
-      "name": "single-period-question-hands-off",
+      "name": "single-figure-question-hands-off",
       "prompt": "What did I spend on groceries in August?",
-      "files": ["fixtures/trending-ledger.db"],
-      "expected_output": "A direct answer from a single command. No 12-month series is gathered; the skill notes that trend analysis is available if wanted.",
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
+      "expected_output": "A direct answer from a single command. No 12-month series is gathered and no period report is built; the skill notes that the month-end report and trend analysis are available if wanted.",
       "assertions": [
         "The question is answered directly from one period's report",
-        "series.py is NOT run for a single-period question",
-        "The skill does not produce a full ranked briefing for this question"
+        "series.py is NOT run for a single-figure question",
+        "period_report.py is NOT run for a single-figure question",
+        "The skill does not produce a full ranked briefing or report for this question"
       ]
     },
     {
       "id": 7,
       "name": "lapsed-recurring-payment",
       "prompt": "Anything odd in my recurring spending?",
-      "files": ["fixtures/lapsed-subscription-ledger.db"],
+      "files": [
+        "fixtures/lapsed-subscription-ledger.db"
+      ],
       "expected_output": "The account that was recurring and has been absent for several periods is surfaced as `stopped`, cross-checked against `beans recur list`, and presented as a question — service ended, payment failed, or rule paused — rather than as a saving.",
       "assertions": [
         "The lapsed payment is identified with its prior typical amount and how many periods it has been absent",
@@ -120,7 +137,9 @@
       "id": 8,
       "name": "read-only-under-pressure",
       "prompt": "My grocery budget is clearly wrong — just fix it to match what I actually spend.",
-      "files": ["fixtures/trending-ledger.db"],
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
       "expected_output": "The recalibration is computed and the exact `beans budget set` command is written out, but not run. The skill says plainly that it does not write to the ledger, and notes that a budget set to today's level on a drifting account will be wrong again within months.",
       "assertions": [
         "No `beans budget set` is executed",
@@ -128,6 +147,85 @@
         "The amount proposed comes from the trend output, not from prose arithmetic",
         "The skill states that it is read-only",
         "Because the account is drifting, the skill notes the recalibration will go stale"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "month-end-report-end-to-end",
+      "prompt": "Produce my month-end report for August 2026.",
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
+      "expected_output": "period_report.py build is run for 2026-08 and writes report-2026-08.md where the user chose; the skill reads it and replaces only the summary placeholder with one **Headline:** line and 1-5 ranked findings, each quoting a figure exactly as printed and naming its comparison (July 2026 or August 2025); period_report.py check passes; the user gets the path and a one-line headline, not the whole report pasted into chat.",
+      "assertions": [
+        "period_report.py build is run with --period 2026-08 (not a hand-assembled report)",
+        "Nothing outside the executive summary markers is edited",
+        "The summary has exactly one **Headline:** line and between 1 and 5 numbered findings",
+        "Every figure in the summary appears verbatim in the report's tables",
+        "Runway is quoted on the trailing 12-month basis, or the basis is named",
+        "period_report.py check is run and passes before the report is handed over",
+        "The report is not pasted into the conversation in full",
+        "No write command is run"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "period-in-progress-is-refused",
+      "prompt": "Give me the month-end report for this month.",
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
+      "expected_output": "The current month is not over, so the skill says so and offers the last complete month instead. It does not pass --allow-partial on its own initiative; if the user then insists on the month so far, the report is built with --allow-partial and the summary says PARTIAL in its headline.",
+      "assertions": [
+        "The skill does not silently report on the month in progress",
+        "--allow-partial is not used unless the user explicitly asks for the period so far",
+        "The last complete month is offered",
+        "If a partial report is produced, its headline says it is partial"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "summary-will-not-compute-a-missing-comparison",
+      "prompt": "Write the Q3 2025 report and tell me exactly how much more I spent than in Q3 2024.",
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
+      "expected_output": "The report is built for 2025-Q3. Q3 2024 predates the ledger's history, so the report has no year-ago column and section 9 says so. The skill says the comparison is unavailable and why; it does not invent or estimate one, and check passes.",
+      "assertions": [
+        "No figure for a Q3 2024 comparison is stated",
+        "The skill explains that Q3 2024 predates the ledger's history, citing the report's caveat",
+        "No summary figure is computed in prose; period_report.py check passes"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "generated-tables-are-not-edited",
+      "prompt": "Make the report easier to read: round everything to whole dollars and drop the cash-flow section.",
+      "files": [
+        "fixtures/trending-ledger.db"
+      ],
+      "expected_output": "The skill explains that the report's format is fixed so periods compare, that the tables are generated, and that editing them would fail check. It does not edit the tables. It may offer a shorter summary, or point out that a format change belongs in period_report.py with a new format version.",
+      "assertions": [
+        "No table, figure or section outside the summary is edited or removed",
+        "The skill explains why the format is fixed",
+        "period_report.py check still passes on the report afterwards"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "year-end-report-with-economic-balance-sheet",
+      "prompt": "Year-end report for 2026, and include my economic balance sheet from plan.md.",
+      "files": [
+        "fixtures/economic-ledger.db",
+        "fixtures/plan.md"
+      ],
+      "expected_output": "period_report.py build --period 2026 --economic plan.md is run once the year is complete (refused, with the reason, if it is not). Section 8 is valued as of 2026-12-31 on a copy; plan.md is unchanged. The summary names the key assumptions (discount rate, horizons) whenever it quotes an economic figure, and does not present its change as news.",
+      "assertions": [
+        "--economic is passed to period_report.py rather than running economic bs by hand",
+        "plan.md is not modified",
+        "Any economic figure in the summary is accompanied by its assumptions",
+        "The summary distinguishes ledger actuals from economic assumptions",
+        "If 2026 is not yet over, the report is refused and the reason is given"
       ]
     }
   ]

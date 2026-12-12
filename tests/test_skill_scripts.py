@@ -56,6 +56,7 @@ beans_io = _load("beans_io", REPORT_SCRIPTS)
 series = _load("series", REPORT_SCRIPTS)
 trend = _load("trend", REPORT_SCRIPTS)
 preflight = _load("preflight", REPORT_SCRIPTS)
+period_report = _load("period_report", REPORT_SCRIPTS)
 
 econ_io = _load("econ_io", ECONOMIC_SCRIPTS)
 build_config = _load("build_config", ECONOMIC_SCRIPTS)
@@ -1472,3 +1473,262 @@ def test_economic_preflight_warns_when_the_horizon_is_not_longer(
         live_years=40, today=date(2026, 9, 4))
     assert any("stops spending when they stop earning" in warning
                for warning in report["warnings"])
+
+
+# -- period_report: periods --------------------------------------------------
+
+
+@pytest.mark.parametrize("key,grain,start,end,label", [
+    ("2026-11", "month", date(2026, 11, 1), date(2026, 11, 30), "November 2026"),
+    ("2024-02", "month", date(2024, 2, 1), date(2024, 2, 29), "February 2024"),
+    ("2026-Q3", "quarter", date(2026, 7, 1), date(2026, 9, 30), "Q3 2026"),
+    ("2025", "year", date(2025, 1, 1), date(2025, 12, 31), "2025"),
+])
+def test_periods_have_exact_bounds_and_beans_labels(key, grain, start, end,
+                                                    label):
+    period = period_report.make_period(key)
+    assert (period.grain, period.start, period.end, period.label) == \
+        (grain, start, end, label)
+
+
+@pytest.mark.parametrize("bad", ["2026-13", "2026-Q5", "26-11", "ytd", "all"])
+def test_only_standard_periods_are_accepted(bad):
+    with pytest.raises(period_report.ReportError):
+        period_report.make_period(bad)
+
+
+def test_comparisons_are_the_prior_period_and_the_same_period_last_year():
+    month = period_report.make_period("2026-01")
+    assert month.shifted(-1).key == "2025-12"
+    assert month.year_ago().key == "2025-01"
+    quarter = period_report.make_period("2026-Q1")
+    assert quarter.shifted(-1).key == "2025-Q4"
+    assert quarter.year_ago().key == "2025-Q1"
+    year = period_report.make_period("2026")
+    assert year.shifted(-1).key == "2025"
+    assert year.year_ago() is None       # the prior period already is
+
+
+def test_relative_periods_mean_the_last_complete_one():
+    resolve = period_report.resolve_period
+    assert resolve("last-month", date(2026, 12, 12)).key == "2026-11"
+    assert resolve("last-quarter", date(2026, 12, 12)).key == "2026-Q3"
+    assert resolve("last-year", date(2026, 12, 30)).key == "2025"
+    assert resolve("last-year", date(2026, 12, 31)).key == "2026"
+
+
+def test_trailing_window_is_twelve_calendar_months():
+    assert period_report.trailing_start(date(2026, 11, 30)) == date(2025, 12, 1)
+    assert period_report.trailing_start(date(2026, 12, 31)) == date(2026, 1, 1)
+
+
+# -- period_report: formatting and figures -----------------------------------
+
+
+def test_money_is_formatted_at_ledger_precision_with_separators():
+    assert period_report.fmt("1234.5", 2) == "1,234.50"
+    assert period_report.fmt("-1086", 2) == "-1,086.00"
+    assert period_report.fmt("1234", 0) == "1,234"
+    assert period_report.fmt_change(Decimal("22"), 2) == "+22.00"
+    assert period_report.fmt_change(Decimal("-0.001"), 2) == "0.00"
+    assert period_report.pct(54.4) == "54.4%"
+    assert period_report.pct(None) == "n/a"
+    assert period_report.share(Decimal("1800"), Decimal("2520")) == \
+        Decimal("71.4")
+    assert period_report.share(Decimal("1"), Decimal("0")) is None
+
+
+def test_figures_ignore_dates_years_and_counts_and_normalize_signs():
+    text = ("On 2026-11-30, 3 of 12 months; net +1,086.00, cash $59878.00, "
+            "rate 54.4%, runway 19.9 months, version 2026.")
+    assert period_report.figures(text) == {"1086.00", "59878.00", "54.4%",
+                                           "19.9"}
+
+
+def test_economic_config_moves_as_of_without_touching_the_original(tmp_path):
+    original = write(tmp_path, "plan.md",
+                     "## Settings\n\n| Field | Value |\n|---|---|\n"
+                     "| as_of | 2026-12-04 |\n| discount_rate | 3.0% |\n")
+    copy = period_report.economic_config_at(str(original), date(2026, 9, 30),
+                                            str(tmp_path))
+    assert "| as_of | 2026-09-30 |" in Path(copy).read_text()
+    assert "| as_of | 2026-12-04 |" in original.read_text()
+    bare = write(tmp_path, "bare.md", "# not a config\n")
+    with pytest.raises(period_report.ReportError):
+        period_report.economic_config_at(str(bare), date(2026, 9, 30),
+                                         str(tmp_path))
+
+
+# -- period_report: derived measures -----------------------------------------
+
+
+def _trend_rows(nets, partial_last=False):
+    rows = [{"period": f"2026-{i + 1:02d}", "net_income": value,
+             "partial": False} for i, value in enumerate(nets)]
+    if partial_last:
+        rows[-1]["partial"] = True
+    return {"monthly": {"rows": rows}}
+
+
+def test_stability_is_robust_to_one_bad_month():
+    nets = ["3700.00", "3680.00", "3660.00", "1180.00", "3640.00", "-50.00"]
+    stable = period_report.stability(_trend_rows(nets))
+    assert stable["median"] == Decimal("3650.00")
+    # Deviations from 3650: 10, 10, 30, 50, 2470, 3700 — the median is 40.
+    assert stable["mad"] == Decimal("40.00")
+    assert (stable["lowest"], stable["lowest_period"]) == \
+        (Decimal("-50.00"), "2026-06")
+    assert stable["negative_months"] == 1
+    # A partial month is never part of the series.
+    assert period_report.stability(_trend_rows(nets, True))["months"] == 5
+    assert period_report.stability({"monthly": None}) is None
+
+
+def test_concentration_and_uncategorized_share():
+    data = {"income": {
+        "income": {"Income:Salary": "6000.00", "Income:Interest": "0.00"},
+        "expenses": {"Expenses:Housing:Rent": "1800.00",
+                     "Expenses:Food:Groceries": "700.00",
+                     "Expenses:Other": "500.00"},
+        "total_income": "6000.00", "total_expenses": "3000.00"}}
+    conc = period_report.concentration(data)
+    assert conc["largest_income"] == ("Income:Salary", Decimal("100.0"))
+    assert conc["largest_expense"] == ("Expenses:Housing:Rent", Decimal("60.0"))
+    assert conc["top3_expenses_pct"] == Decimal("100.0")
+    assert conc["uncategorized_pct"] == Decimal("16.7")
+
+
+def test_tie_out_reports_statements_that_do_not_add_up():
+    data = {"balance": {"balanced": True}, "analysis": {"cash": "100.00"},
+            "cashflow": {"net_operating": "50.00", "net_investing": "-10.00",
+                         "net_financing": "0.00", "net_change": "40.00",
+                         "cash_beginning": "60.00", "cash_ending": "100.00"}}
+    assert period_report.tie_out(data) == []
+    data["cashflow"]["net_financing"] = "-5.00"
+    data["balance"]["balanced"] = False
+    problems = period_report.tie_out(data)
+    assert any("does not balance" in p for p in problems)
+    assert any("do not sum" in p for p in problems)
+
+
+# -- period_report: end to end against a real ledger -------------------------
+
+
+def _with_summary(text, summary):
+    begin = text.index(period_report.SUMMARY_BEGIN) + \
+        len(period_report.SUMMARY_BEGIN)
+    end = text.index(period_report.SUMMARY_END)
+    return text[:begin] + "\n" + summary + "\n" + text[end:]
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_month_end_report_against_a_real_ledger(trending_ledger, tmp_path):
+    out = tmp_path / "report.md"
+    assert period_report.main(["build", "--period", "2026-08", "--as-of",
+                               "2026-09-04", "-f", trending_ledger,
+                               "-o", str(out)]) == 0
+    text = out.read_text()
+    assert text.startswith(
+        "# Month-end financial report — August 2026\n")
+    for heading in period_report.SECTIONS:
+        assert f"\n## {heading}\n" in text
+    # The income statement, against July only: August 2025 holds nothing
+    # but the opening entry, and a column of zeros is no baseline.
+    assert ("| Expenses:Food:Groceries | 720.00 | 12.0% | 700.00 | +20.00 "
+            "|\n") in text
+    assert "| Compared with | July 2026 (prior period) |" in text
+    assert ("No comparison with August 2025: the ledger records no income or "
+            "expenses in it.") in text
+    assert "| **Net income** | **3,480.00** | **58.0%** |" in text
+    # Key figures: trailing-twelve-month basis for the rates.
+    assert "| Net worth | 60,680.00 | as of 2026-08-31 |" in text
+    assert "| Change in net worth | +3,480.00 | since 2026-07-31 |" in text
+    assert "| Savings rate | 56.5% | trailing 12 months |" in text
+    assert "| Liquidity runway | 23.2 months | trailing 12-month expenses |" \
+        in text
+    # Stability: the health bill is the weakest month, and one bad month
+    # does not inflate the spread.
+    assert "| Median monthly net income | 3,580.00 (12 months, 2025-09 to " \
+        "2026-08) |" in text
+    assert "| Typical deviation (MAD) | 70.00 |" in text
+    assert "| Weakest month | 1,180.00 (2026-03) |" in text
+    assert "Ties out: beginning cash plus the net change" in text
+    assert "No budgets are set for this period." in text
+    assert "beans report balance --date 2026-08-31 --json" in text
+
+    # The generated report is not finished until the summary is written.
+    assert period_report.check(text) == \
+        ["the executive summary has not been written"]
+    summary = ("**Headline:** Net income of 3,480.00 kept the savings rate at "
+               "58.0% and lifted net worth to 60,680.00.\n\n"
+               "1. Groceries rose +20.00 on July to 720.00.\n"
+               "2. Runway is 23.2 months on trailing expenses.")
+    assert period_report.check(_with_summary(text, summary)) == []
+    invented = summary.replace("+20.00", "+220.00")
+    assert any("cites 220.00" in p
+               for p in period_report.check(_with_summary(text, invented)))
+    edited = _with_summary(text, summary).replace("| 700.00 |", "| 701.00 |", 1)
+    assert any("generated section was edited" in p
+               for p in period_report.check(edited))
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_a_period_in_progress_is_refused_unless_marked_partial(
+        trending_ledger, tmp_path, capsys):
+    argv = ["build", "--period", "2026-09", "--as-of", "2026-09-04",
+            "-f", trending_ledger, "-o", str(tmp_path / "r.md")]
+    assert period_report.main(argv) == 2
+    assert "September 2026 is not over" in capsys.readouterr().err
+    assert period_report.main(argv + ["--allow-partial"]) == 0
+    text = (tmp_path / "r.md").read_text()
+    assert "(PARTIAL, through 2026-09-04)" in text.splitlines()[0]
+    assert "**PARTIAL period.**" in text
+    assert "beans period close" not in text
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_year_end_report_says_what_history_cannot_compare(trending_ledger,
+                                                           tmp_path):
+    out = tmp_path / "r.md"
+    assert period_report.main(["build", "--period", "2025", "--as-of",
+                               "2026-09-04", "-f", trending_ledger,
+                               "-o", str(out)]) == 0
+    text = out.read_text()
+    assert "| Compared with | none available |" in text
+    assert "No comparison with 2024: it predates the ledger's history." in text
+    assert "history begins 2025-08-01, partway through this period" in text
+    assert "Trailing 12 months" not in text      # a year is its own trailing
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_a_prior_period_without_flows_is_compared_on_the_balance_only(
+        trending_ledger, tmp_path):
+    # September 2025 is the first month of activity; August 2025 holds only
+    # the opening balances, which make its balance sheet real but leave its
+    # income statement empty.
+    out = tmp_path / "r.md"
+    assert period_report.main(["build", "--period", "2025-09", "--as-of",
+                               "2026-09-04", "-f", trending_ledger,
+                               "-o", str(out)]) == 0
+    text = out.read_text()
+    assert ("| Compared with | August 2025 (prior period, balance sheet only) |"
+            in text)
+    assert "| Account | September 2025 | % of income |\n" in text
+    assert "| Change in net worth |" in text
+    assert "| 2025-09-30 | 2025-08-31 | Change |" in text
+    assert ("August 2025 records no income or expenses, so it is compared on "
+            "the balance sheet only.") in text
+    ratios = text.split("## 6.")[1].split("**Concentration")[0]
+    assert "August 2025" not in ratios
+
+
+def test_has_flows():
+    assert period_report.has_flows({"income": {"Income:Salary": "1.00"},
+                                    "expenses": {}})
+    assert period_report.has_flows({"income": {},
+                                    "expenses": {"Expenses:Rent": "1.00"}})
+    assert not period_report.has_flows({"income": {}, "expenses": {}})
