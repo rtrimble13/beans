@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="320" viewBox="0 0 760 320" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t-5fe98f6e d-5fe98f6e">
+<title id="t-5fe98f6e">Net worth</title>
+<desc id="d-5fe98f6e">2025-09: Net worth 30,211.00; 2025-10: Net worth 33,328.00; 2025-11: Net worth 36,438.00; 2025-12: Net worth 39,498.00; 2026-01: Net worth 42,555.00; 2026-02: Net worth 45,602.00; 2026-03: Net worth 46,742.00; 2026-04: Net worth 50,313.00; 2026-05: Net worth 53,956.00; 2026-06: Net worth 57,644.00; 2026-07: Net worth 61,319.00; 2026-08: Net worth 64,942.00; 2026-09: Net worth 63,142.00; 2026-10: Net worth 63,142.00; 2026-11: Net worth 63,142.00; 2026-12: Net worth 63,142.00</desc>
+<style>.f-bg{fill:#ffffff}.k-bg{stroke:#ffffff}.c-bg{stop-color:#ffffff}.f-panel{fill:#f6f7f9}.k-panel{stroke:#f6f7f9}.c-panel{stop-color:#f6f7f9}.f-ink{fill:#191919}.k-ink{stroke:#191919}.c-ink{stop-color:#191919}.f-ink2{fill:#666666}.k-ink2{stroke:#666666}.c-ink2{stop-color:#666666}.f-grid{fill:#ebebeb}.k-grid{stroke:#ebebeb}.c-grid{stop-color:#ebebeb}.f-axis{fill:#c4c4c4}.k-axis{stroke:#c4c4c4}.c-axis{stop-color:#c4c4c4}.f-s1{fill:#257de0}.k-s1{stroke:#257de0}.c-s1{stop-color:#257de0}.f-s2{fill:#f47230}.k-s2{stroke:#f47230}.c-s2{stop-color:#f47230}.f-s3{fill:#00b894}.k-s3{stroke:#00b894}.c-s3{stop-color:#00b894}.f-muted{fill:#b9c7d8}.k-muted{stroke:#b9c7d8}.c-muted{stop-color:#b9c7d8}.f-good{fill:#1a7f37}.k-good{stroke:#1a7f37}.c-good{stop-color:#1a7f37}.f-bad{fill:#cf222e}.k-bad{stroke:#cf222e}.c-bad{stop-color:#cf222e}.f-badge{fill:#e7eef9}.k-badge{stroke:#e7eef9}.c-badge{stop-color:#e7eef9}.f-badgeink{fill:#1b5fae}.k-badgeink{stroke:#1b5fae}.c-badgeink{stop-color:#1b5fae}@media (prefers-color-scheme: dark){.f-bg{fill:#161b22}.k-bg{stroke:#161b22}.c-bg{stop-color:#161b22}.f-panel{fill:#1f252d}.k-panel{stroke:#1f252d}.c-panel{stop-color:#1f252d}.f-ink{fill:#e6e6e6}.k-ink{stroke:#e6e6e6}.c-ink{stop-color:#e6e6e6}.f-ink2{fill:#9ca3ab}.k-ink2{stroke:#9ca3ab}.c-ink2{stop-color:#9ca3ab}.f-grid{fill:#2a3038}.k-grid{stroke:#2a3038}.c-grid{stop-color:#2a3038}.f-axis{fill:#4a525c}.k-axis{stroke:#4a525c}.c-axis{stop-color:#4a525c}.f-s1{fill:#338ced}.k-s1{stroke:#338ced}.c-s1{stop-color:#338ced}.f-s2{fill:#e76624}.k-s2{stroke:#e76624}.c-s2{stop-color:#e76624}.f-s3{fill:#00a888}.k-s3{stroke:#00a888}.c-s3{stop-color:#00a888}.f-muted{fill:#4a5a70}.k-muted{stroke:#4a5a70}.c-muted{stop-color:#4a5a70}.f-good{fill:#3fb950}.k-good{stroke:#3fb950}.c-good{stop-color:#3fb950}.f-bad{fill:#f85149}.k-bad{stroke:#f85149}.c-bad{stop-color:#f85149}.f-badge{fill:#1f3352}.k-badge{stroke:#1f3352}.c-badge{stop-color:#1f3352}.f-badgeink{fill:#9cc3f5}.k-badgeink{stroke:#9cc3f5}.c-badgeink{stop-color:#9cc3f5}}</style>
+<defs><linearGradient id="area-5fe98f6e" x1="0" x2="0" y1="0" y2="1"><stop offset="0" class="c-s1" stop-opacity=".16"/><stop offset="1" class="c-s1" stop-opacity="0"/></linearGradient></defs>
+<rect width="760" height="320" rx="8" class="f-bg"/>
+<text x="24" y="32" font-size="15" font-weight="600" class="f-ink">Net worth</text>
+<text x="24" y="52" font-size="12" class="f-ink2">Month-end, 2025-09 to 2026-12</text>
+<line x1="64.0" y1="272.0" x2="660.0" y2="272.0" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="276.0" font-size="11" class="f-ink2" text-anchor="end">20k</text>
+<line x1="64.0" y1="205.3" x2="660.0" y2="205.3" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="209.3" font-size="11" class="f-ink2" text-anchor="end">40k</text>
+<line x1="64.0" y1="138.7" x2="660.0" y2="138.7" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="142.7" font-size="11" class="f-ink2" text-anchor="end">60k</text>
+<line x1="64.0" y1="72.0" x2="660.0" y2="72.0" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="76.0" font-size="11" class="f-ink2" text-anchor="end">80k</text>
+<path d="M64.0,238.0 L103.7,227.6 L143.5,217.2 L183.2,207.0 L222.9,196.8 L262.7,186.7 L302.4,182.9 L342.1,171.0 L381.9,158.8 L421.6,146.5 L461.3,134.3 L501.1,122.2 L540.8,128.2 L580.5,128.2 L620.3,128.2 L660.0,128.2 L660.0,272.0 L64.0,272.0 Z" fill="url(#area-5fe98f6e)"/>
+<path d="M64.0,238.0 L103.7,227.6 L143.5,217.2 L183.2,207.0 L222.9,196.8 L262.7,186.7 L302.4,182.9 L342.1,171.0 L381.9,158.8 L421.6,146.5 L461.3,134.3 L501.1,122.2 L540.8,128.2 L580.5,128.2 L620.3,128.2 L660.0,128.2" fill="none" class="k-s1" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64.0" cy="238.0" r="3" class="f-bg k-s1" stroke-width="2"><title>2025-09 Net worth: 30,211.00</title></circle>
+<circle cx="103.7" cy="227.6" r="3" class="f-bg k-s1" stroke-width="2"><title>2025-10 Net worth: 33,328.00</title></circle>
+<circle cx="143.5" cy="217.2" r="3" class="f-bg k-s1" stroke-width="2"><title>2025-11 Net worth: 36,438.00</title></circle>
+<circle cx="183.2" cy="207.0" r="3" class="f-bg k-s1" stroke-width="2"><title>2025-12 Net worth: 39,498.00</title></circle>
+<circle cx="222.9" cy="196.8" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-01 Net worth: 42,555.00</title></circle>
+<circle cx="262.7" cy="186.7" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-02 Net worth: 45,602.00</title></circle>
+<circle cx="302.4" cy="182.9" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-03 Net worth: 46,742.00</title></circle>
+<circle cx="342.1" cy="171.0" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-04 Net worth: 50,313.00</title></circle>
+<circle cx="381.9" cy="158.8" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-05 Net worth: 53,956.00</title></circle>
+<circle cx="421.6" cy="146.5" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-06 Net worth: 57,644.00</title></circle>
+<circle cx="461.3" cy="134.3" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-07 Net worth: 61,319.00</title></circle>
+<circle cx="501.1" cy="122.2" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-08 Net worth: 64,942.00</title></circle>
+<circle cx="540.8" cy="128.2" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-09 Net worth: 63,142.00</title></circle>
+<circle cx="580.5" cy="128.2" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-10 Net worth: 63,142.00</title></circle>
+<circle cx="620.3" cy="128.2" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-11 Net worth: 63,142.00</title></circle>
+<circle cx="660.0" cy="128.2" r="3" class="f-bg k-s1" stroke-width="2"><title>2026-12 Net worth: 63,142.00</title></circle>
+<circle cx="660.0" cy="128.2" r="4.5" class="f-s1 k-bg" stroke-width="2"/>
+<text x="670.0" y="132.2" font-size="12" class="f-ink" text-anchor="start" font-weight="600">63,142.00</text>
+<text x="64.0" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Sep ’25</text>
+<text x="143.5" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Nov</text>
+<text x="222.9" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Jan ’26</text>
+<text x="302.4" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Mar</text>
+<text x="381.9" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">May</text>
+<text x="461.3" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Jul</text>
+<text x="540.8" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Sep</text>
+<text x="620.3" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Nov</text>
+<text x="660.0" y="292.0" font-size="11" class="f-ink2" text-anchor="middle">Dec</text>
+</svg>

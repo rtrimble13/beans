@@ -310,6 +310,18 @@ Add `--json` to any report for machine-readable output:
 beans report balance --json | jq .net_worth
 ```
 
+Add `--chart FILE.svg` to `report trend`, `report income`, `report cashflow`,
+`networth` or `budget report` to also write a chart for a markdown report,
+with no extra dependency. The charts start bars at zero, mark a period still
+in progress, follow the viewer's light or dark theme, and come out
+byte-identical for the same ledger:
+
+```sh
+beans report trend --periods 12 --chart income-expenses.svg
+beans report trend --chart-kind accounts --chart movers.svg
+beans networth --months 13 --chart net-worth.svg
+```
+
 ## Budgeting
 
 ```sh

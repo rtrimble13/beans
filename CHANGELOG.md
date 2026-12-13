@@ -4,6 +4,11 @@ Every release of `beans` (published on PyPI as `beans-ledger`), newest first. Th
 
 ## [Unreleased]
 
+### Added
+
+- `--chart FILE` on `beans report trend`, `report income`, `report cashflow`, `networth` and `budget report` writes an SVG chart of the report for markdown documents: grouped bars, lines, horizontal bars, a cash waterfall, budget bullets or small multiples. `--chart-kind` picks among the trend and net worth charts. The report output itself is unchanged. No dependency is added.
+- `beans chart render SPEC.json` draws any chart from a JSON spec, in the same style; `--chart FILE.json` writes a report's spec.
+
 ## [1.2.1] - 2026-12-04
 
 ### Fixed
