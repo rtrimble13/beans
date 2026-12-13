@@ -19,6 +19,7 @@ def by_name(led, foreign=False):
 def seed_rich(led):
     """A ledger exercising the corners: foreign postings, a void, a cleared
     posting, a closed account, a closed period, and every side entity."""
+    led.set_meta("unrealized_account", "Equity:Unrealized Gains")
     eur = led.add_account("Assets:EUR Savings", AccountType.ASSET,
                           currency="EUR")
     led.set_fx_rate("EUR", date(2026, 1, 1), Decimal("1.10"))
@@ -80,6 +81,7 @@ def test_restore_round_trip(led, tmp_path):
     assert dst.currency == led.currency
     assert dst.decimals == led.decimals
     assert dst.closed_through == date(2026, 1, 31)
+    assert dst.get_meta("unrealized_account") == "Equity:Unrealized Gains"
 
     # Void state: same transaction ids present, same one voided.
     src_ids = [(t.id, t.void) for t in led.transactions(include_void=True)]
@@ -146,6 +148,21 @@ def test_restore_defaults_missing_liquidity_to_current(tmp_path):
         "accounts": [{"name": "Assets:Old", "type": "asset"}],
     })
     assert dst.find_account("Assets:Old").liquidity == "current"
+
+
+def test_restore_of_older_export_keeps_income_marks(tmp_path):
+    # An export from before unrealized_account restores without the
+    # setting, so its marks keep posting to Income:Unrealized Gains.
+    from beans import invest
+
+    dst = Ledger(tmp_path / "r.db", create=True)
+    restore_ledger(dst, {
+        "format": "beans-export",
+        "meta": {"currency": "USD", "decimals": 2},
+        "accounts": [{"name": "Assets:Old", "type": "asset"}],
+    })
+    assert dst.get_meta("unrealized_account") is None
+    assert invest.unrealized_account_name(dst) == "Income:Unrealized Gains"
 
 
 def test_restore_rejects_non_beans_json(tmp_path):

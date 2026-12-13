@@ -54,6 +54,8 @@ def restore_ledger(led: Ledger, data: dict) -> dict:
         led.set_meta("created", meta["created"])
     if meta.get("default_account"):
         led.set_meta("default_account", meta["default_account"])
+    if meta.get("unrealized_account"):
+        led.set_meta("unrealized_account", meta["unrealized_account"])
     decimals = led.decimals
 
     def money(text: str, code: str | None = None) -> int:

@@ -349,6 +349,25 @@ def test_config(capsys, ledger_file):
     assert data["rows"][0]["amount"] == "-25.00"
 
 
+def test_init_books_unrealized_gains_in_equity(capsys, ledger_file):
+    code, out, _ = run(capsys, ledger_file, "config", "list")
+    assert code == 0
+    assert "unrealized_account = Equity:Unrealized Gains" in out
+
+
+def test_config_set_validates_unrealized_account(capsys, ledger_file):
+    code, _, err = run(capsys, ledger_file, "config", "set",
+                       "unrealized_account", "Assets:Gains")
+    assert code != 0
+    assert "unrealized_account must be" in err
+    code, out, _ = run(capsys, ledger_file, "config", "set",
+                       "unrealized_account", "Income:Unrealized Gains")
+    assert code == 0
+    code, out, _ = run(capsys, ledger_file, "config", "get",
+                       "unrealized_account")
+    assert out.strip() == "Income:Unrealized Gains"
+
+
 def test_recurring_cycle(capsys, ledger_file):
     code, out, _ = run(
         capsys, ledger_file, "recur", "add", "rent",

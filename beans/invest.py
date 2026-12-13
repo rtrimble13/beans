@@ -2,9 +2,16 @@
 
 Holdings are tracked as FIFO lots (symbol, quantity, total cost) attached
 to an asset account, alongside a price history. Buys and sells are real
-double-entry transactions; `mark` posts an adjustment against
-Income:Unrealized Gains so the balance sheet carries market value while
+double-entry transactions; `mark` posts an adjustment against the
+unrealized-gains account so the balance sheet carries market value while
 staying balanced — the household version of mark-to-market accounting.
+
+Which account that is comes from the ledger's `unrealized_account` setting.
+An equity account (`Equity:Unrealized Gains`, the default for a new ledger)
+moves net worth without touching the income statement, so savings rate and
+income stay about money earned and spent. An income account
+(`Income:Unrealized Gains`, the fallback for a ledger without the setting,
+and what every ledger used before 1.4) reports the marks as income.
 
 Quantities are exact decimal strings; costs and prices are integer minor
 units (price = minor units per share/unit).
@@ -21,6 +28,12 @@ from beans.render import Table, bold, money
 from beans.utils import BeansError
 
 UNREALIZED_ACCOUNT = "Income:Unrealized Gains"
+"""Where marks post on a ledger with no `unrealized_account` setting."""
+UNREALIZED_ACCOUNT_NEW = "Equity:Unrealized Gains"
+"""What `beans init` sets `unrealized_account` to on a new ledger."""
+UNREALIZED_CONFIG_KEY = "unrealized_account"
+_UNREALIZED_TYPES = {"income": AccountType.INCOME,
+                     "equity": AccountType.EQUITY}
 REALIZED_ACCOUNT = "Income:Realized Gains"
 
 
@@ -45,6 +58,42 @@ def _income_account(led: Ledger, name: str) -> Account:
     except BeansError:
         return led.add_account(name, AccountType.INCOME,
                                description="created by beans invest")
+
+
+def validate_unrealized_account(name: str) -> str:
+    """Return ``name`` stripped, or raise unless it is a child of Income: or
+    Equity:, the only roots a mark-to-market adjustment can post to."""
+    name = name.strip()
+    root = name.split(":", 1)[0].lower()
+    if root not in _UNREALIZED_TYPES or ":" not in name or name.endswith(":"):
+        raise BeansError(
+            f"unrealized_account must be an Income: or Equity: account, "
+            f"e.g. {UNREALIZED_ACCOUNT_NEW!r} (got {name!r})"
+        )
+    return name
+
+
+def unrealized_account_name(led: Ledger) -> str:
+    """The account marks post to: the ledger's `unrealized_account`
+    setting, or Income:Unrealized Gains when it has none."""
+    return led.get_meta(UNREALIZED_CONFIG_KEY) or UNREALIZED_ACCOUNT
+
+
+def _unrealized_account(led: Ledger) -> Account:
+    """Resolve the unrealized-gains account by its exact name, creating it
+    with the type its root implies. A fuzzy match is never used: with the
+    setting on Equity:Unrealized Gains, a leaf match would otherwise find
+    an old Income:Unrealized Gains and keep posting there."""
+    name = validate_unrealized_account(unrealized_account_name(led))
+    for account in led.accounts(include_closed=True):
+        if account.name.lower() == name.lower():
+            if account.type not in _UNREALIZED_TYPES.values():
+                raise BeansError(
+                    f"{account.name} is an {account.type.value} account; "
+                    "unrealized gains need an income or equity account")
+            return account
+    type_ = _UNREALIZED_TYPES[name.split(":", 1)[0].lower()]
+    return led.add_account(name, type_, description="created by beans invest")
 
 
 def buy(led: Ledger, symbol: str, quantity: Decimal, price: int,
@@ -187,7 +236,8 @@ def render_portfolio(data: dict, decimals: int, symbol: str) -> str:
 
 def mark_to_market(led: Ledger, when: date, dry_run: bool = False) -> dict:
     """Post adjustments so each investment account's book balance equals
-    the market value of its holdings, against Income:Unrealized Gains."""
+    the market value of its holdings, against the unrealized-gains account
+    (see :func:`unrealized_account_name`)."""
     data = portfolio(led, as_of=when)
     raw = led.balances(as_of=when)
     by_account: dict[str, dict] = {}
@@ -200,7 +250,7 @@ def mark_to_market(led: Ledger, when: date, dry_run: bool = False) -> dict:
         entry = by_account.setdefault(row["account"], {"market": 0})
         entry["market"] += row["market_value"]
     adjustments = []
-    unrealized = _income_account(led, UNREALIZED_ACCOUNT)
+    unrealized = _unrealized_account(led)
     for account_name, entry in sorted(by_account.items()):
         account = led.find_account(account_name)
         book = raw.get(account.id, 0)
@@ -228,6 +278,7 @@ def mark_to_market(led: Ledger, when: date, dry_run: bool = False) -> dict:
         "report": "mark_to_market",
         "as_of": when,
         "dry_run": dry_run,
+        "unrealized_account": unrealized.name,
         "adjustments": adjustments,
     }
 
@@ -238,7 +289,8 @@ def render_mark(data: dict, decimals: int, symbol: str) -> str:
         return ("All investment accounts already carry market value — "
                 "nothing to adjust.")
     lines = [f"{verb} {len(data['adjustments'])} mark-to-market "
-             f"adjustment(s) as of {data['as_of'].isoformat()}"]
+             f"adjustment(s) as of {data['as_of'].isoformat()}, against "
+             f"{data['unrealized_account']}"]
     table = Table(headers=["Account", "Book", "Market", "Adjustment"],
                   align="lrrr")
     for row in data["adjustments"]:
