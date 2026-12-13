@@ -15,6 +15,7 @@ from beans import (
     analysis,
     archive,
     budget,
+    charts,
     classify,
     completions,
     economic,
@@ -93,6 +94,18 @@ def _emit(args, led: Ledger, data: dict, renderer) -> None:
         _print_json(led, data)
     else:
         print(renderer(data, led.decimals, _symbol(led)))
+
+
+def _write_chart(args, spec_for) -> None:
+    """Write the chart --chart asked for. `spec_for(kind)` builds the spec;
+    the report itself has already been printed, unchanged."""
+    path = getattr(args, "chart", None)
+    if not path:
+        return
+    kind = getattr(args, "chart_kind", None)
+    spec = spec_for(kind) if kind else spec_for(None)
+    charts.write(path, spec)
+    print(f"Chart written to {path}", file=sys.stderr)
 
 
 def _print_transaction(led: Ledger, txn) -> None:
@@ -462,6 +475,7 @@ def cmd_report_income(args) -> int:
     data = reports.income_statement(led, start, end, label,
                                     compare=args.compare, level=args.level)
     _emit(args, led, data, reports.render_income_statement)
+    _write_chart(args, lambda _kind: charts.income_chart(data, led.decimals))
     return 0
 
 
@@ -478,6 +492,8 @@ def cmd_report_cashflow(args) -> int:
     start, end, label = _period(args)
     data = reports.cash_flow_statement(led, start, end, label)
     _emit(args, led, data, reports.render_cash_flow_statement)
+    _write_chart(args,
+                 lambda _kind: charts.cashflow_chart(data, led.decimals))
     return 0
 
 
@@ -487,6 +503,28 @@ def cmd_report_trend(args) -> int:
                          end_key=args.end,
                          include_partial=args.include_partial)
     _emit(args, led, data, reports.render_trend)
+    _write_chart(args, lambda kind: charts.trend_chart(
+        data, led.decimals, kind or "income-expenses"))
+    return 0
+
+
+def cmd_chart_render(args) -> int:
+    if args.spec == "-":
+        text = sys.stdin.read()
+    else:
+        try:
+            with open(args.spec, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError as exc:
+            raise BeansError(f"cannot read {args.spec}: {exc.strerror}") \
+                from None
+    svg = charts.render_json(text)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(svg)
+        print(f"Chart written to {args.output}", file=sys.stderr)
+    else:
+        sys.stdout.write(svg)
     return 0
 
 
@@ -567,6 +605,8 @@ def cmd_networth(args) -> int:
         raise BeansError("--months must be at least 1")
     data = reports.net_worth_trend(led, args.months)
     _emit(args, led, data, reports.render_net_worth_trend)
+    _write_chart(args, lambda kind: charts.net_worth_chart(
+        data, led.decimals, kind or "net-worth"))
     return 0
 
 
@@ -614,6 +654,7 @@ def cmd_budget_report(args) -> int:
         raise BeansError("budget reports need a bounded period (not 'all')")
     data = budget.budget_report(led, start, end, label)
     _emit(args, led, data, budget.render_budget_report)
+    _write_chart(args, lambda _kind: charts.budget_chart(data, led.decimals))
     return 0
 
 
@@ -1499,6 +1540,18 @@ def _add_level_arg(parser: argparse.ArgumentParser, scope: str) -> None:
              "3 = Expenses:Food:Groceries (default: every account in full)")
 
 
+def _add_chart_args(parser: argparse.ArgumentParser,
+                    kinds: tuple[str, ...] = ()) -> None:
+    parser.add_argument(
+        "--chart", metavar="FILE",
+        help="also write a chart of this report: FILE.svg for the chart, "
+             "FILE.json for its spec (see `beans chart render`)")
+    if kinds:
+        parser.add_argument(
+            "--chart-kind", choices=kinds, metavar="KIND",
+            help=f"which chart: {', '.join(kinds)} (default {kinds[0]})")
+
+
 def _add_json_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true",
                         help="output machine-readable JSON")
@@ -1704,6 +1757,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="compare against the prior period")
     _add_level_arg(p, "the statement's lines")
     _add_json_arg(p)
+    _add_chart_args(p)
     p.set_defaults(func=cmd_report_income)
     p = report_sub.add_parser("balance", aliases=["bs"],
                               help="balance sheet")
@@ -1717,6 +1771,7 @@ def build_parser() -> argparse.ArgumentParser:
                               help="statement of cash flows")
     _add_period_args(p)
     _add_json_arg(p)
+    _add_chart_args(p)
     p.set_defaults(func=cmd_report_cashflow)
     p = report_sub.add_parser(
         "trend",
@@ -1733,6 +1788,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="include the period in progress. Off by default: a "
                         "part-elapsed period is not comparable to whole ones")
     p.add_argument("--json", action="store_true", help="JSON output")
+    _add_chart_args(p, charts.TREND_KINDS)
     p.set_defaults(func=cmd_report_trend)
 
     p = report_sub.add_parser("trial", aliases=["tb"], help="trial balance")
@@ -1793,7 +1849,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--months", "-n", type=int, default=12,
                    help="months of history (default: 12)")
     _add_json_arg(p)
+    _add_chart_args(p, charts.NET_WORTH_KINDS)
     p.set_defaults(func=cmd_networth)
+
+    p_chart = sub.add_parser("chart", help="render charts")
+    chart_sub = p_chart.add_subparsers(dest="subcommand",
+                                       metavar="subcommand")
+    p = chart_sub.add_parser(
+        "render", help="render a chart spec (JSON) to SVG")
+    p.add_argument("spec", help="chart spec file, or - for stdin")
+    p.add_argument("-o", "--output", metavar="FILE",
+                   help="write the SVG here (default: stdout)")
+    p.set_defaults(func=cmd_chart_render)
 
     # budget
     p_budget = sub.add_parser("budget", help="budgets and variance reports")
@@ -1815,6 +1882,7 @@ def build_parser() -> argparse.ArgumentParser:
                               help="budget vs actual (default: this month)")
     _add_period_args(p)
     _add_json_arg(p)
+    _add_chart_args(p)
     p.set_defaults(func=cmd_budget_report)
 
     p = sub.add_parser("forecast", help="project finances forward")

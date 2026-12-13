@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t-94859055 d-94859055">
+<title id="t-94859055">Income and expenses</title>
+<desc id="d-94859055">2025-09: Income 6,000.00, Expenses 2,889.00; 2025-10: Income 6,000.00, Expenses 2,883.00; 2025-11: Income 6,000.00, Expenses 2,890.00; 2025-12: Income 6,000.00, Expenses 2,940.00; 2026-01: Income 6,000.00, Expenses 2,943.00; 2026-02: Income 6,000.00, Expenses 2,953.00; 2026-03: Income 6,600.00, Expenses 5,460.00; 2026-04: Income 6,600.00, Expenses 3,029.00; 2026-05: Income 6,600.00, Expenses 2,957.00; 2026-06: Income 6,600.00, Expenses 2,912.00; 2026-07: Income 6,600.00, Expenses 2,925.00; 2026-08: Income 6,600.00, Expenses 2,977.00</desc>
+<style>.f-bg{fill:#ffffff}.k-bg{stroke:#ffffff}.c-bg{stop-color:#ffffff}.f-panel{fill:#f6f7f9}.k-panel{stroke:#f6f7f9}.c-panel{stop-color:#f6f7f9}.f-ink{fill:#191919}.k-ink{stroke:#191919}.c-ink{stop-color:#191919}.f-ink2{fill:#666666}.k-ink2{stroke:#666666}.c-ink2{stop-color:#666666}.f-grid{fill:#ebebeb}.k-grid{stroke:#ebebeb}.c-grid{stop-color:#ebebeb}.f-axis{fill:#c4c4c4}.k-axis{stroke:#c4c4c4}.c-axis{stop-color:#c4c4c4}.f-s1{fill:#257de0}.k-s1{stroke:#257de0}.c-s1{stop-color:#257de0}.f-s2{fill:#f47230}.k-s2{stroke:#f47230}.c-s2{stop-color:#f47230}.f-s3{fill:#00b894}.k-s3{stroke:#00b894}.c-s3{stop-color:#00b894}.f-muted{fill:#b9c7d8}.k-muted{stroke:#b9c7d8}.c-muted{stop-color:#b9c7d8}.f-good{fill:#1a7f37}.k-good{stroke:#1a7f37}.c-good{stop-color:#1a7f37}.f-bad{fill:#cf222e}.k-bad{stroke:#cf222e}.c-bad{stop-color:#cf222e}.f-badge{fill:#e7eef9}.k-badge{stroke:#e7eef9}.c-badge{stop-color:#e7eef9}.f-badgeink{fill:#1b5fae}.k-badgeink{stroke:#1b5fae}.c-badgeink{stop-color:#1b5fae}@media (prefers-color-scheme: dark){.f-bg{fill:#161b22}.k-bg{stroke:#161b22}.c-bg{stop-color:#161b22}.f-panel{fill:#1f252d}.k-panel{stroke:#1f252d}.c-panel{stop-color:#1f252d}.f-ink{fill:#e6e6e6}.k-ink{stroke:#e6e6e6}.c-ink{stop-color:#e6e6e6}.f-ink2{fill:#9ca3ab}.k-ink2{stroke:#9ca3ab}.c-ink2{stop-color:#9ca3ab}.f-grid{fill:#2a3038}.k-grid{stroke:#2a3038}.c-grid{stop-color:#2a3038}.f-axis{fill:#4a525c}.k-axis{stroke:#4a525c}.c-axis{stop-color:#4a525c}.f-s1{fill:#338ced}.k-s1{stroke:#338ced}.c-s1{stop-color:#338ced}.f-s2{fill:#e76624}.k-s2{stroke:#e76624}.c-s2{stop-color:#e76624}.f-s3{fill:#00a888}.k-s3{stroke:#00a888}.c-s3{stop-color:#00a888}.f-muted{fill:#4a5a70}.k-muted{stroke:#4a5a70}.c-muted{stop-color:#4a5a70}.f-good{fill:#3fb950}.k-good{stroke:#3fb950}.c-good{stop-color:#3fb950}.f-bad{fill:#f85149}.k-bad{stroke:#f85149}.c-bad{stop-color:#f85149}.f-badge{fill:#1f3352}.k-badge{stroke:#1f3352}.c-badge{stop-color:#1f3352}.f-badgeink{fill:#9cc3f5}.k-badgeink{stroke:#9cc3f5}.c-badgeink{stop-color:#9cc3f5}}</style>
+<rect width="760" height="380" rx="8" class="f-bg"/>
+<text x="24" y="32" font-size="15" font-weight="600" class="f-ink">Income and expenses</text>
+<text x="24" y="52" font-size="12" class="f-ink2">Monthly, 2025-09 to 2026-08</text>
+<rect x="24.0" y="69.0" width="10.0" height="10.0" rx="2" class="f-s1"></rect>
+<text x="40.0" y="78.0" font-size="12" class="f-ink" text-anchor="start">Income</text>
+<rect x="99.8" y="69.0" width="10.0" height="10.0" rx="2" class="f-s2"></rect>
+<text x="115.8" y="78.0" font-size="12" class="f-ink" text-anchor="start">Expenses</text>
+<line x1="64.0" y1="332.0" x2="736.0" y2="332.0" class="k-axis" stroke-width="1"/>
+<text x="56.0" y="336.0" font-size="11" class="f-ink2" text-anchor="end">0</text>
+<line x1="64.0" y1="272.0" x2="736.0" y2="272.0" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="276.0" font-size="11" class="f-ink2" text-anchor="end">2k</text>
+<line x1="64.0" y1="212.0" x2="736.0" y2="212.0" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="216.0" font-size="11" class="f-ink2" text-anchor="end">4k</text>
+<line x1="64.0" y1="152.0" x2="736.0" y2="152.0" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="156.0" font-size="11" class="f-ink2" text-anchor="end">6k</text>
+<line x1="64.0" y1="92.0" x2="736.0" y2="92.0" class="k-grid" stroke-width="1"/>
+<text x="56.0" y="96.0" font-size="11" class="f-ink2" text-anchor="end">8k</text>
+<path d="M73.0,332.0 V155.0 Q73.0,152.0 76.0,152.0 H88.0 Q91.0,152.0 91.0,155.0 V332.0 Z" class="f-s1"><title>2025-09 Income: 6,000.00</title></path>
+<path d="M93.0,332.0 V248.3 Q93.0,245.3 96.0,245.3 H108.0 Q111.0,245.3 111.0,248.3 V332.0 Z" class="f-s2"><title>2025-09 Expenses: 2,889.00</title></path>
+<text x="92.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Sep ’25</text>
+<path d="M129.0,332.0 V155.0 Q129.0,152.0 132.0,152.0 H144.0 Q147.0,152.0 147.0,155.0 V332.0 Z" class="f-s1"><title>2025-10 Income: 6,000.00</title></path>
+<path d="M149.0,332.0 V248.5 Q149.0,245.5 152.0,245.5 H164.0 Q167.0,245.5 167.0,248.5 V332.0 Z" class="f-s2"><title>2025-10 Expenses: 2,883.00</title></path>
+<text x="148.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Oct</text>
+<path d="M185.0,332.0 V155.0 Q185.0,152.0 188.0,152.0 H200.0 Q203.0,152.0 203.0,155.0 V332.0 Z" class="f-s1"><title>2025-11 Income: 6,000.00</title></path>
+<path d="M205.0,332.0 V248.3 Q205.0,245.3 208.0,245.3 H220.0 Q223.0,245.3 223.0,248.3 V332.0 Z" class="f-s2"><title>2025-11 Expenses: 2,890.00</title></path>
+<text x="204.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Nov</text>
+<path d="M241.0,332.0 V155.0 Q241.0,152.0 244.0,152.0 H256.0 Q259.0,152.0 259.0,155.0 V332.0 Z" class="f-s1"><title>2025-12 Income: 6,000.00</title></path>
+<path d="M261.0,332.0 V246.8 Q261.0,243.8 264.0,243.8 H276.0 Q279.0,243.8 279.0,246.8 V332.0 Z" class="f-s2"><title>2025-12 Expenses: 2,940.00</title></path>
+<text x="260.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Dec</text>
+<path d="M297.0,332.0 V155.0 Q297.0,152.0 300.0,152.0 H312.0 Q315.0,152.0 315.0,155.0 V332.0 Z" class="f-s1"><title>2026-01 Income: 6,000.00</title></path>
+<path d="M317.0,332.0 V246.7 Q317.0,243.7 320.0,243.7 H332.0 Q335.0,243.7 335.0,246.7 V332.0 Z" class="f-s2"><title>2026-01 Expenses: 2,943.00</title></path>
+<text x="316.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Jan ’26</text>
+<path d="M353.0,332.0 V155.0 Q353.0,152.0 356.0,152.0 H368.0 Q371.0,152.0 371.0,155.0 V332.0 Z" class="f-s1"><title>2026-02 Income: 6,000.00</title></path>
+<path d="M373.0,332.0 V246.4 Q373.0,243.4 376.0,243.4 H388.0 Q391.0,243.4 391.0,246.4 V332.0 Z" class="f-s2"><title>2026-02 Expenses: 2,953.00</title></path>
+<text x="372.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Feb</text>
+<path d="M409.0,332.0 V137.0 Q409.0,134.0 412.0,134.0 H424.0 Q427.0,134.0 427.0,137.0 V332.0 Z" class="f-s1"><title>2026-03 Income: 6,600.00</title></path>
+<path d="M429.0,332.0 V171.2 Q429.0,168.2 432.0,168.2 H444.0 Q447.0,168.2 447.0,171.2 V332.0 Z" class="f-s2"><title>2026-03 Expenses: 5,460.00</title></path>
+<text x="428.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Mar</text>
+<path d="M465.0,332.0 V137.0 Q465.0,134.0 468.0,134.0 H480.0 Q483.0,134.0 483.0,137.0 V332.0 Z" class="f-s1"><title>2026-04 Income: 6,600.00</title></path>
+<path d="M485.0,332.0 V244.1 Q485.0,241.1 488.0,241.1 H500.0 Q503.0,241.1 503.0,244.1 V332.0 Z" class="f-s2"><title>2026-04 Expenses: 3,029.00</title></path>
+<text x="484.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Apr</text>
+<path d="M521.0,332.0 V137.0 Q521.0,134.0 524.0,134.0 H536.0 Q539.0,134.0 539.0,137.0 V332.0 Z" class="f-s1"><title>2026-05 Income: 6,600.00</title></path>
+<path d="M541.0,332.0 V246.3 Q541.0,243.3 544.0,243.3 H556.0 Q559.0,243.3 559.0,246.3 V332.0 Z" class="f-s2"><title>2026-05 Expenses: 2,957.00</title></path>
+<text x="540.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">May</text>
+<path d="M577.0,332.0 V137.0 Q577.0,134.0 580.0,134.0 H592.0 Q595.0,134.0 595.0,137.0 V332.0 Z" class="f-s1"><title>2026-06 Income: 6,600.00</title></path>
+<path d="M597.0,332.0 V247.6 Q597.0,244.6 600.0,244.6 H612.0 Q615.0,244.6 615.0,247.6 V332.0 Z" class="f-s2"><title>2026-06 Expenses: 2,912.00</title></path>
+<text x="596.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Jun</text>
+<path d="M633.0,332.0 V137.0 Q633.0,134.0 636.0,134.0 H648.0 Q651.0,134.0 651.0,137.0 V332.0 Z" class="f-s1"><title>2026-07 Income: 6,600.00</title></path>
+<path d="M653.0,332.0 V247.2 Q653.0,244.2 656.0,244.2 H668.0 Q671.0,244.2 671.0,247.2 V332.0 Z" class="f-s2"><title>2026-07 Expenses: 2,925.00</title></path>
+<text x="652.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Jul</text>
+<path d="M689.0,332.0 V137.0 Q689.0,134.0 692.0,134.0 H704.0 Q707.0,134.0 707.0,137.0 V332.0 Z" class="f-s1"><title>2026-08 Income: 6,600.00</title></path>
+<path d="M709.0,332.0 V245.7 Q709.0,242.7 712.0,242.7 H724.0 Q727.0,242.7 727.0,245.7 V332.0 Z" class="f-s2"><title>2026-08 Expenses: 2,977.00</title></path>
+<text x="708.0" y="352.0" font-size="11" class="f-ink2" text-anchor="middle">Aug</text>
+</svg>

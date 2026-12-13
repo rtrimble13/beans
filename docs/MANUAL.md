@@ -560,7 +560,7 @@ appear on the income statement but not here until the card is paid.
 
 ```
 beans report trend [--periods N] [--grain month|quarter] [--end PERIOD]
-                   [--include-partial] [--json]
+                   [--include-partial] [--json] [--chart FILE] [--chart-kind KIND]
 ```
 
 Income, expenses, net and per-account flows **across N periods** — the one
@@ -595,6 +595,48 @@ a part-elapsed period dragging a mean is the same error wearing a hat.
 Averages are over complete periods only (`totals.complete_periods` says how
 many). The savings rate is computed the same way `analyze` computes it, so the
 two agree for the same window.
+
+### Charts: `--chart FILE`
+
+```
+beans report trend    ... --chart FILE [--chart-kind income-expenses|net|savings-rate|accounts]
+beans report income   ... --chart FILE      # with --compare: against the prior period
+beans report cashflow ... --chart FILE
+beans networth        ... --chart FILE [--chart-kind net-worth|assets-liabilities]
+beans budget report   ... --chart FILE
+beans chart render SPEC.json [-o FILE.svg]
+```
+
+`--chart` writes a chart of the report as an SVG file, for a markdown document
+or a web page: `![Income and expenses](trend.svg)`. The report itself still
+prints as before, text or `--json`, unchanged; the chart is an extra file.
+
+| Report | Chart |
+|---|---|
+| `report trend` | Income and expenses as grouped bars (default); `net`: net income, losses marked; `savings-rate`: a line; `accounts`: the six largest changes as small multiples |
+| `report income` | The largest expense lines, as horizontal bars; with `--compare`, against the prior period |
+| `report cashflow` | A waterfall from beginning cash through operating, investing and financing to ending cash |
+| `networth` | Month-end net worth as a line; `assets-liabilities`: both lines |
+| `budget report` | Each expense budget's % used, with the 100% mark and any overspend in red |
+
+The charts are built not to mislead: bars start at zero, there is only ever one
+y-axis, a period still in progress is hatched (bars) or dashed (lines) and
+footnoted, and a missing value is a gap, never a zero. Figures are printed the
+way the reports print them. Every chart has a title and a text description of
+every figure for screen readers, and carries its own dark-mode colours, so it
+follows a viewer's light or dark theme. Output is deterministic: the same
+ledger and window give a byte-identical file, which diffs cleanly from one
+month to the next.
+
+Give `--chart` a `.json` path instead of `.svg` to write the chart's **spec**:
+the plain JSON that says what to draw. `beans chart render` turns a spec into
+SVG, so a script that has its own figures draws them in the same style. A spec
+names a `chart` (`bars`, `line`, `hbars`, `waterfall`, `bullet` or
+`multiples`), a `title`, an optional `subtitle` and `decimals`, and the data
+for that kind; the easiest way to learn the shape is to write one with
+`--chart spec.json` and read it.
+
+No dependency is added: the SVG is written by the standard library.
 
 ### `report trial` (alias `tb`)
 
@@ -727,13 +769,14 @@ current state.
 ## `networth` — net worth trend
 
 ```
-beans networth [--months N] [--json]
+beans networth [--months N] [--json] [--chart FILE] [--chart-kind KIND]
 ```
 
 | Flag | Description |
 |---|---|
 | `-n, --months N` | Months of history to show. Default: 12. |
 | `--json` | Machine-readable output. |
+| `--chart FILE` | Also write a chart: `net-worth` (default) or `assets-liabilities`. See [Charts](#charts---chart-file). |
 
 Month-end net worth trend with deltas between months.
 
