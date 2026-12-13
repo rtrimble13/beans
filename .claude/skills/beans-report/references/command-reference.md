@@ -51,6 +51,7 @@ through `series.py` and drills in with the commands below.
 | Budget | `budget report --from START --to END` |
 | Economic balance sheet | `economic bs --file COPY` (a copy of the config with `as_of` set to the period end) |
 | Caveats | `status` (books closed through) and `account list` |
+| Charts | `report balance --date END` at each of 13 month ends (9 quarter ends) for net worth, then `chart render -` once per chart (beans 1.3+; skipped with `--no-charts`) |
 
 ## Period grammar
 
@@ -162,6 +163,14 @@ from that date, so a back-dated config sees no later activity. The skill
 never edits the user's config: `period_report.py --economic` writes a
 dated copy to a temporary directory and leaves the original untouched.
 Building or changing the config is the beans-economic skill's job.
+
+### `chart render -`
+Renders a chart spec read from stdin to SVG on stdout (beans 1.3+). It reads
+no ledger and writes nothing, so it is on the read-only whitelist, but only
+without `-o`/`--output`: `beans_io` refuses it with an output file, because
+the scripts write the SVG themselves. `period_report.py build` and
+`trend.py --chart` are its only callers; the charts plot figures already in
+the report's tables, and the summary never cites a figure read off one.
 
 ### `register <account> --period P`, `search <text>`, `tx list`
 Transaction-level, and they carry payee and description text. Aggregates first;
