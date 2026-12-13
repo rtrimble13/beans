@@ -1322,8 +1322,9 @@ beans config list
 Gets, sets, or lists ledger-level configuration stored in the ledger file
 itself (not global — it travels with the ledger). Known keys include
 `currency`, `decimals`, `default_account` (used by `spend`/`earn`/`invest
-buy`/`invest sell` when `--from`/`--to`/`--account` aren't given), and
-`created`.
+buy`/`invest sell` when `--from`/`--to`/`--account` aren't given),
+`unrealized_account` (where `invest mark` books mark-to-market; see
+[`invest mark`](#invest-mark)), and `created`.
 
 ### Best practices
 
@@ -1731,10 +1732,22 @@ beans invest mark [--date DATE] [--dry-run] [--json]
 ```
 
 Posts a mark-to-market adjustment so each investment account's book value
-equals its market value (against `Income:Unrealized Gains`), assuming the
-account is driven by `invest` commands. This is what keeps the balance
-sheet reading like a real brokerage statement while Assets = Liabilities +
-Equity still holds.
+equals its market value, assuming the account is driven by `invest`
+commands. This is what keeps the balance sheet reading like a real
+brokerage statement while Assets = Liabilities + Equity still holds.
+
+The other side of each adjustment is the ledger's `unrealized_account`:
+
+| Setting | Effect |
+|:---|:---|
+| `Equity:Unrealized Gains` (set by `beans init` since 1.4) | Market moves change net worth but not income, so income, net income and savings rate stay about money earned and spent. The household convention, and the one personal financial statements follow. |
+| `Income:Unrealized Gains` (a ledger without the setting) | Market moves are reported as income. Every ledger behaved this way before 1.4. |
+
+Switch with `beans config set unrealized_account "Equity:Unrealized
+Gains"`. Only an `Income:` or `Equity:` account is accepted. The setting
+moves future marks only: to move past ones too, re-post them against the
+new account (reopening any closed period they fall in), or the income
+statements before the switch still carry them.
 
 ### `price set`
 

@@ -95,6 +95,64 @@ def test_mark_to_market_balances(led):
     assert sheet["retained_earnings"] == 20000
 
 
+def test_mark_without_setting_posts_to_income(led):
+    seed_cash(led)
+    invest.buy(led, "VTI", Decimal("10"), 28000,
+               brokerage(led), checking(led), date(2026, 2, 1))
+    led.set_price("VTI", date(2026, 3, 1), 30000)
+    data = invest.mark_to_market(led, date(2026, 3, 15))
+    assert data["unrealized_account"] == "Income:Unrealized Gains"
+
+
+def test_mark_to_equity_leaves_income_alone(led):
+    from beans.reports import balance_sheet, income_statement
+
+    seed_cash(led)
+    led.set_meta("unrealized_account", "Equity:Unrealized Gains")
+    invest.buy(led, "VTI", Decimal("10"), 28000,
+               brokerage(led), checking(led), date(2026, 2, 1))
+    led.set_price("VTI", date(2026, 3, 1), 30000)
+    data = invest.mark_to_market(led, date(2026, 3, 15))
+    assert data["unrealized_account"] == "Equity:Unrealized Gains"
+    gains = led.find_account("Equity:Unrealized Gains")
+    assert gains.type.value == "equity"
+    assert led.balances()[gains.id] == -20000
+    assert led.balances()[brokerage(led).id] == 300000
+    # Net worth carries the gain; the income statement does not see it.
+    sheet = balance_sheet(led, date(2026, 3, 31))
+    assert sheet["balanced"]
+    assert sheet["retained_earnings"] == 0
+    stmt = income_statement(led, date(2026, 3, 1), date(2026, 3, 31),
+                            "March 2026")
+    assert stmt["net_income"] == 0
+
+
+def test_mark_never_falls_back_to_a_fuzzy_match(led):
+    # A ledger that used Income:Unrealized Gains and then switched must
+    # not keep posting there through a leaf match on "Unrealized Gains".
+    seed_cash(led)
+    invest.buy(led, "VTI", Decimal("10"), 28000,
+               brokerage(led), checking(led), date(2026, 2, 1))
+    led.set_price("VTI", date(2026, 3, 1), 30000)
+    invest.mark_to_market(led, date(2026, 3, 15))
+    led.set_meta("unrealized_account", "Equity:Unrealized Gains")
+    led.set_price("VTI", date(2026, 4, 1), 31000)
+    data = invest.mark_to_market(led, date(2026, 4, 15))
+    assert data["unrealized_account"] == "Equity:Unrealized Gains"
+    raw = led.balances()
+    assert raw[led.find_account("Income:Unrealized Gains").id] == -20000
+    assert raw[led.find_account("Equity:Unrealized Gains").id] == -10000
+
+
+@pytest.mark.parametrize("name", [
+    "Assets:Unrealized", "Expenses:Unrealized Gains", "Equity", "Equity:",
+    "Unrealized Gains",
+])
+def test_unrealized_account_must_be_income_or_equity(led, name):
+    with pytest.raises(BeansError, match="unrealized_account must be"):
+        invest.validate_unrealized_account(name)
+
+
 def test_mark_requires_prices(led):
     seed_cash(led)
     invest.buy(led, "VTI", Decimal("10"), 28000,

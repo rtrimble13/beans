@@ -4,6 +4,15 @@ Every release of `beans` (published on PyPI as `beans-ledger`), newest first. Th
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-13
+
+### Added
+
+- `beans config set unrealized_account ACCOUNT` chooses where `beans invest mark` books mark-to-market adjustments: an `Equity:` account keeps market moves off the income statement, so income and savings rate reflect money earned and spent; an `Income:` account reports them as income. Any other root is refused. The `invest mark --json` output gains an `unrealized_account` field, and `export`/`restore` carry the setting.
+- `beans init` sets `unrealized_account` to `Equity:Unrealized Gains` on a new ledger.
+
+A ledger without the setting, including every existing ledger and one restored from an older export, still books to `Income:Unrealized Gains`: its reported figures do not change until you set it.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

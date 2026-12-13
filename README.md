@@ -451,7 +451,7 @@ balanced double-entry:
 beans invest buy VTI 10 --price 280 --account Brokerage   # cash -> lots
 beans price set VTI 295
 beans invest list                       # qty, cost basis, market, unrealized
-beans invest mark                       # post mark-to-market vs Income:Unrealized Gains
+beans invest mark                       # post mark-to-market vs config unrealized_account
 beans invest sell VTI 5 --price 300 --account Brokerage   # FIFO, books realized gain
 ```
 

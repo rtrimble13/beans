@@ -145,6 +145,9 @@ def cmd_init(args) -> int:
     path = ledger_path(args.file)
     led = _open(args, create=True)
     led.initialize(currency=args.currency, with_chart=not args.bare)
+    # A new ledger books mark-to-market in equity, not income. Set here,
+    # not in initialize(), so restoring an older export keeps its behavior.
+    led.set_meta(invest.UNREALIZED_CONFIG_KEY, invest.UNREALIZED_ACCOUNT_NEW)
     print(f"Initialized ledger at {path} (currency: {led.currency})")
     if not args.bare:
         count = len(led.accounts())
@@ -814,7 +817,8 @@ def cmd_categorize(args) -> int:
 def cmd_config(args) -> int:
     led = _open(args)
     if args.action == "list":
-        for key in ("currency", "decimals", "default_account", "created"):
+        for key in ("currency", "decimals", "default_account",
+                    invest.UNREALIZED_CONFIG_KEY, "created"):
             value = led.get_meta(key)
             if value is not None:
                 print(f"{key} = {value}")
@@ -832,6 +836,8 @@ def cmd_config(args) -> int:
         raise BeansError("usage: beans config set <key> <value>")
     if args.key in ("currency", "decimals", "created"):
         raise BeansError(f"{args.key} is fixed at `beans init` time")
+    if args.key == invest.UNREALIZED_CONFIG_KEY:
+        args.value = invest.validate_unrealized_account(args.value)
     led.set_meta(args.key, args.value)
     print(f"{args.key} = {args.value}")
     return 0

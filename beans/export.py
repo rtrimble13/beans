@@ -43,6 +43,7 @@ def export_json(led: Ledger) -> dict:
             "decimals": decimals,
             "created": led.get_meta("created"),
             "default_account": led.get_meta("default_account"),
+            "unrealized_account": led.get_meta("unrealized_account"),
             "closed_through": (led.closed_through.isoformat()
                                if led.closed_through else None),
         },
