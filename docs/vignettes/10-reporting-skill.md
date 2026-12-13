@@ -418,8 +418,12 @@ offers August instead and builds it:
 ./period_report.py build --period 2026-08 -f /tmp/trend-demo.db -o /tmp/report-2026-08.md
 ```
 
-The script runs thirteen read-only commands and writes every section except
-the first. The top of the report looks like this:
+The script runs 24 read-only commands and writes every section except the
+first. Eleven of them are `report balance` at each month end, for the net worth
+chart. It also draws four charts into `/tmp/report-2026-08-charts/`: net worth,
+income and expenses, largest expenses, and cash flow. The demo ledger sets no
+budgets, so there is no budget chart. Each chart is linked above the table it
+summarises. The top of the report looks like this:
 
 ```text
 # Month-end financial report — August 2026
@@ -433,6 +437,12 @@ the first. The top of the report looks like this:
 …
 
 ## 2. Key figures
+
+![Net worth](report-2026-08-charts/01-net-worth.svg)
+<!-- beans-report:chart report-2026-08-charts/01-net-worth.svg sha256=… -->
+
+![Income and expenses](report-2026-08-charts/02-income-expenses.svg)
+<!-- beans-report:chart report-2026-08-charts/02-income-expenses.svg sha256=… -->
 
 | Measure | Value | Basis |
 |:---|---:|:---|
@@ -484,7 +494,7 @@ Then the skill runs `check` before handing the file over:
 ```
 
 ```text
-✓ /tmp/report-2026-08.md is a valid beans-period-report/1.0 report
+✓ /tmp/report-2026-08.md is a valid period report
 ```
 
 `check` is not a formality. Change the utilities rise to `+55.00`, a figure the
@@ -496,7 +506,9 @@ report never prints, and edit one cell of the income statement:
 ```
 
 A summary can be badly written and still pass. It cannot quote a number the
-report does not show, and nobody can quietly adjust a table.
+report does not show, and nobody can quietly adjust a table. The same goes for
+the charts: `check` hashes each one, so a chart that was redrawn or edited
+since `build` fails with `the chart … has changed since the report was built`.
 
 ### What one period cannot see
 

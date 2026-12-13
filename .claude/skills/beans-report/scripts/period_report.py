@@ -43,12 +43,17 @@ from decimal import Decimal
 from pathlib import Path
 
 import beans_io as bio
+import report_charts
 
-FORMAT = "beans-period-report/1.0"
+FORMAT = "beans-period-report/1.1"
+# Reports this `check` still validates: 1.1 added charts, nothing else.
+FORMATS = ("beans-period-report/1.0", FORMAT)
 SUMMARY_BEGIN = "<!-- beans-report:summary:begin -->"
 SUMMARY_END = "<!-- beans-report:summary:end -->"
 PLACEHOLDER = ("_Not written yet. The beans-report skill writes this section; "
                "see references/period-report.md._")
+CHART_RE = re.compile(r"^<!-- beans-report:chart (\S+) sha256=([0-9a-f]{64}) -->$",
+                      re.MULTILINE)
 DIGEST_RE = re.compile(r"^<!-- beans-report:digest sha256=([0-9a-f]{64}) -->\n?",
                        re.MULTILINE)
 FOOTER = "Not licensed financial advice."
@@ -261,7 +266,7 @@ def economic_config_at(path: str, as_of: date, workdir: str) -> str:
 
 def gather(period: Period, *, today: date, beans: str = "beans",
            ledger: str | None = None, economic: str | None = None,
-           allow_partial: bool = False) -> dict:
+           allow_partial: bool = False, charts: bool = False) -> dict:
     complete = is_complete(period, today)
     if not complete and not allow_partial:
         raise ReportError(
@@ -351,6 +356,29 @@ def gather(period: Period, *, today: date, beans: str = "beans",
     data["monthly"] = run.run(["report", "trend", "--grain", "month",
                                "--periods", "12", "--end", last_month],
                               required=False)
+
+    if charts:
+        # The series the charts plot beyond what the tables use: net worth
+        # at 13 month ends (9 quarter ends) to the period end, from the same
+        # `report balance` the balance sheet uses, so the points agree with
+        # it; and for a quarter report, income and expenses by quarter.
+        step, count = (3, 9) if period.grain == "quarter" else (1, 13)
+        points = []
+        for back in range(count - 1, -1, -1):
+            key = bio.shift(_month_key(period.end), -back * step, "month")
+            as_of = min(_month_end(int(key[:4]), int(key[5:])), end)
+            if as_of < history:
+                continue
+            sheet = run.run(["report", "balance", "--date", as_of.isoformat()],
+                            required=False)
+            if sheet is not None:
+                points.append({"month": key, "as_of": as_of.isoformat(),
+                               "net_worth": sheet["net_worth"]})
+        data["networth"] = {"rows": points}
+        if period.grain == "quarter":
+            data["flow_trend"] = run.run(
+                ["report", "trend", "--grain", "quarter", "--periods", "8",
+                 "--end", period.key], required=False)
 
     data["budget"] = run.span("budget report", period.start, end,
                               required=False)
@@ -538,13 +566,29 @@ def caveats(data: dict) -> list[str]:
     if not data.get("monthly"):
         notes.append("Monthly stability measures are unavailable: they need "
                      "`beans report trend` (beans 1.1 or later).")
+    if data.get("charts_note"):
+        notes.append(data["charts_note"])
     return notes
 
 
 # -- rendering ---------------------------------------------------------------
 
-def render(data: dict) -> str:
+def render(data: dict, charts: list[dict] | None = None) -> str:
+    """The report text. `charts` are the chart files written beside it, as
+    {"section", "path", "title", "sha256"}: each is linked at the top of its
+    section, above the table it summarises, with its hash, so the digest
+    covers the charts too."""
     d = data["decimals"]
+
+    def figure(n: int) -> list[str]:
+        lines = []
+        for chart in charts or []:
+            if chart["section"] == n:
+                lines += [f"![{chart['title']}]({chart['path']})",
+                          f"<!-- beans-report:chart {chart['path']} "
+                          f"sha256={chart['sha256']} -->", ""]
+        return lines
+
     period = data["period"]
     title = f"# {REPORT_TYPE[period['grain']]} financial report — {period['label']}"
     if period["partial"]:
@@ -552,12 +596,16 @@ def render(data: dict) -> str:
     parts = [title, "", _render_header(data), ""]
 
     parts += [f"## {SECTIONS[0]}", "", SUMMARY_BEGIN, PLACEHOLDER, SUMMARY_END, ""]
-    parts += [f"## {SECTIONS[1]}", "", _render_key_figures(data, d), ""]
-    parts += [f"## {SECTIONS[2]}", "", _render_income(data, d), ""]
+    parts += [f"## {SECTIONS[1]}", ""] + figure(2) + [
+        _render_key_figures(data, d), ""]
+    parts += [f"## {SECTIONS[2]}", ""] + figure(3) + [
+        _render_income(data, d), ""]
     parts += [f"## {SECTIONS[3]}", "", _render_balance(data, d), ""]
-    parts += [f"## {SECTIONS[4]}", "", _render_cashflow(data, d), ""]
+    parts += [f"## {SECTIONS[4]}", ""] + figure(5) + [
+        _render_cashflow(data, d), ""]
     parts += [f"## {SECTIONS[5]}", "", _render_ratios(data, d), ""]
-    parts += [f"## {SECTIONS[6]}", "", _render_budget(data, d), ""]
+    parts += [f"## {SECTIONS[6]}", ""] + figure(7) + [
+        _render_budget(data, d), ""]
     parts += [f"## {SECTIONS[7]}", "", _render_economic(data, d), ""]
     parts += [f"## {SECTIONS[8]}", ""]
     parts += [f"- {note}" for note in caveats(data)] + [""]
@@ -905,9 +953,13 @@ def _json_figures(path: str) -> set[str]:
     return acc | {f.rstrip("%") for f in acc}
 
 
-def check(text: str, extra_sources: list[str] = ()) -> list[str]:
+def check(text: str, extra_sources: list[str] = (),
+          report_dir: str | None = None) -> list[str]:
+    """Problems with a report, or [] if it may be handed over. With
+    `report_dir`, the folder the report is in, each chart it links is also
+    checked against the hash `build` recorded."""
     problems = []
-    if FORMAT not in text:
+    if not any(f in text for f in FORMATS):
         problems.append(f"not a {FORMAT} document")
         return problems
     if text.count(SUMMARY_BEGIN) != 1 or text.count(SUMMARY_END) != 1:
@@ -948,7 +1000,56 @@ def check(text: str, extra_sources: list[str] = ()) -> list[str]:
                             "shows instead of computing one")
     if FOOTER not in _without_summary(text):
         problems.append(f"the footer `{FOOTER}` is missing")
+    if report_dir is not None:
+        for path, digest in CHART_RE.findall(_without_summary(text)):
+            chart = Path(report_dir) / path
+            if not chart.is_file():
+                problems.append(f"the chart {path} is missing; keep the "
+                                "charts folder beside the report, or rebuild")
+            elif hashlib.sha256(chart.read_bytes()).hexdigest() != digest:
+                problems.append(f"the chart {path} has changed since the "
+                                "report was built; rebuild the report")
     return problems
+
+
+# -- charts ------------------------------------------------------------------
+
+def chart_dir(report: Path) -> Path:
+    """Where a report's charts go: `report-2026-11.md` ->
+    `report-2026-11-charts/`, beside it."""
+    return report.with_name(report.stem + "-charts")
+
+
+def make_charts(data: dict, report: Path, *, beans: str = "beans") -> list:
+    """Draw the report's charts into its charts folder and return what
+    `render` needs to link them. If this beans cannot draw charts, the
+    report is built without them and section 9 says why."""
+    folder = chart_dir(report)
+    drawn = []
+    for section, name, spec in report_charts.period_specs(data):
+        try:
+            drawn.append((section, name, spec["title"],
+                          report_charts.render_svg(spec, beans=beans)))
+        except bio.BeansCommandError as exc:
+            data["charts_note"] = (
+                "Charts are omitted: drawing them needs `beans chart render` "
+                f"(beans {report_charts.MIN_BEANS} or later), which failed: "
+                f"{(exc.stderr or str(exc)).strip()[:200]}")
+            return []
+    if not drawn:
+        return []
+    # A rebuild replaces the charts; a stale one must not linger.
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("[0-9][0-9]-*.svg"):
+        old.unlink()
+    out = []
+    for number, (section, name, title, svg) in enumerate(drawn, start=1):
+        filename = f"{number:02d}-{name}.svg"
+        (folder / filename).write_text(svg, encoding="utf-8", newline="\n")
+        out.append({"section": section, "title": title,
+                    "path": f"{folder.name}/{filename}",
+                    "sha256": hashlib.sha256(svg.encode("utf-8")).hexdigest()})
+    return out
 
 
 # -- command line ------------------------------------------------------------
@@ -973,6 +1074,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     b.add_argument("-o", "--out", metavar="PATH", help="default: stdout")
     b.add_argument("--facts", metavar="PATH",
                    help="also write the gathered reports as JSON")
+    b.add_argument("--no-charts", action="store_true",
+                   help="leave the charts out (they are written to a "
+                        "<report>-charts folder beside the report, and only "
+                        "with -o)")
 
     c = sub.add_parser("check", help="validate a report and its summary")
     c.add_argument("report")
@@ -992,23 +1097,28 @@ def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
     if args.command == "check":
         text = Path(args.report).read_text(encoding="utf-8")
-        problems = check(text, args.source)
+        problems = check(text, args.source,
+                         report_dir=str(Path(args.report).parent))
         for problem in problems:
             print(f"✗ {problem}")
         if not problems:
-            print(f"✓ {args.report} is a valid {FORMAT} report")
+            print(f"✓ {args.report} is a valid period report")
         return 1 if problems else 0
 
     today = (datetime.strptime(args.as_of, "%Y-%m-%d").date()
              if args.as_of else date.today())
+    want_charts = bool(args.out) and not args.no_charts
     try:
         period = resolve_period(args.period, today)
         data = gather(period, today=today, beans=args.beans, ledger=args.file,
-                      economic=args.economic, allow_partial=args.allow_partial)
+                      economic=args.economic, allow_partial=args.allow_partial,
+                      charts=want_charts)
     except ReportError as exc:
         print(f"period_report: {exc}", file=sys.stderr)
         return 2
-    text = render(data)
+    charts = (make_charts(data, Path(args.out), beans=args.beans)
+              if want_charts else None)
+    text = render(data, charts)
     if args.facts:
         Path(args.facts).write_text(json.dumps(data, indent=2, default=_default)
                                     + "\n", encoding="utf-8")

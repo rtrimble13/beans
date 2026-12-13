@@ -112,6 +112,11 @@ say so and stop — do not quietly pick the more impressive path.
     executive summary is yours. Do not edit, round, reorder or add to anything
     else; `check` fails on any such edit. Hand a report over only after
     `check` passes.
+14. **Charts are generated too, never drawn or edited by you.** `build` and
+    `trend.py --chart` draw them with `beans chart render`; `check` fails if
+    one is missing or changed. The summary may point at a chart ("see the
+    net worth chart"), but every figure it cites still comes from a table:
+    never read a number off a chart.
 
 ## Mode A — The period report
 
@@ -133,6 +138,14 @@ cd .claude/skills/beans-report/scripts
 `-f PATH` for a non-default ledger. Ask where to save the report if the user has
 not said; `report-<period>.md` in a folder they choose is the default name, and
 never inside the beans repository or next to the ledger without being asked.
+
+It also draws the report's charts into a folder beside it,
+`report-<period>-charts/` (net worth, income and expenses, largest expenses,
+cash flow and, when budgets are set, budget used), and links each one above
+the table it summarises. They need beans 1.3 or later; with an older beans
+the report is built without them and section 9 says so. Hand over the folder
+with the report: the links are relative. `--no-charts` builds a single-file
+report, and a report written to stdout has none.
 
 It refuses a period that is not over. Say so and offer the last complete one.
 Pass `--allow-partial` only when the user explicitly wants a period in
@@ -318,7 +331,18 @@ Rules for the prose:
 #### Writing it down
 
 If the user wants a record, write the briefing to a dated file they name
-(`trend-briefing-YYYY-MM.md` is a reasonable default) in the fixed shape above.
+(`trend-briefing-YYYY-MM.md` is a reasonable default) in the fixed shape above,
+and draw its chart beside it:
+
+```sh
+./trend.py /tmp/series.json -o /tmp/trend.json --chart ~/reports/trend-briefing-2026-08.svg
+```
+
+The chart is one small panel per finding, in `trend.py`'s order, each with
+its classification, the fitted line for a drift and the outlier marked for a
+one-off. Put it under the headline with `![What changed](trend-briefing-2026-08.svg)`.
+It shows the same findings the briefing lists; if you drop a finding from the
+prose as immaterial, say so rather than leaving an unexplained panel.
 The payoff is on the *next* run: read the previous briefing first and close the
 loop — *"last month I flagged rising subscriptions; they rose another $9"*.
 That memory across runs is the thing a one-shot review cannot do. Never write
@@ -349,5 +373,6 @@ Offer, do not perform:
 - `references/command-reference.md`: the read-only report surface, the period
   grammar, which commands have `--json` and which do not.
 - `scripts/period_report.py`, `scripts/preflight.py`, `scripts/series.py`,
-  `scripts/trend.py`: all take `--help`; the arithmetic is covered by
+  `scripts/trend.py`: all take `--help`; `scripts/report_charts.py` decides
+  which charts each report carries; the arithmetic is covered by
   `tests/test_skill_scripts.py`.
