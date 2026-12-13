@@ -323,6 +323,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         help="below this, findings are reported with low "
                              "confidence (hard minimum 3)")
     parser.add_argument("-o", "--out", metavar="PATH")
+    parser.add_argument("--chart", metavar="PATH.svg",
+                        help="also draw the findings as small multiples, one "
+                             "panel per finding (needs beans 1.3 or later)")
+    parser.add_argument("--beans", default="beans",
+                        help="the beans command (default: beans)")
     return parser
 
 
@@ -346,6 +351,25 @@ def main(argv: list[str] | None = None) -> int:
         result["confidence"] = (
             f"low — {len(series.get('periods', []))} periods is fewer than "
             f"the {args.min_periods} this reads reliably from")
+    if args.chart:
+        import report_charts
+        spec = report_charts.trend_spec(series, result)
+        if spec is None:
+            print("no chart: there are no findings to draw", file=sys.stderr)
+        else:
+            try:
+                svg = report_charts.render_svg(spec, beans=args.beans)
+            except bio.BeansCommandError as exc:
+                print("error: drawing the chart needs `beans chart render` "
+                      f"(beans {report_charts.MIN_BEANS} or later): "
+                      f"{(exc.stderr or str(exc)).strip()}", file=sys.stderr)
+                return 2
+            with open(args.chart, "w", encoding="utf-8",
+                      newline="\n") as handle:
+                handle.write(svg)
+            print(f"wrote {args.chart} — {len(spec['panels'])} panels",
+                  file=sys.stderr)
+
     out = json.dumps(result, indent=2)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as handle:

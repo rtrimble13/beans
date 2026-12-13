@@ -35,6 +35,9 @@ READ_ONLY_PREFIXES = frozenset({
     ("loan", "list"), ("invest", "list"), ("price", "list"),
     ("config", "list"), ("period", "status"),
     ("register",), ("tx", "list"), ("tx", "show"), ("search",),
+    # Renders a chart spec read from stdin to SVG on stdout: it reads no
+    # ledger and writes nothing (these scripts never pass it -o).
+    ("chart", "render"),
 })
 
 MAX_PREFIX = max(len(p) for p in READ_ONLY_PREFIXES)
@@ -66,6 +69,11 @@ def assert_read_only(argv: list[str]) -> None:
         words.append(token)
         if len(words) == MAX_PREFIX:
             break
+    if tuple(words[:2]) == ("chart", "render") and \
+            any(t in ("-o", "--output") or t.startswith("--output=")
+                for t in argv):
+        raise NotReadOnly("refusing to run `beans chart render` with an "
+                          "output file: the scripts write their own files.")
     for size in range(min(len(words), MAX_PREFIX), 0, -1):
         if tuple(words[:size]) in READ_ONLY_PREFIXES:
             return
@@ -106,6 +114,16 @@ def run_text(argv: list[str], *, beans: str = "beans",
     """Run a read-only `beans` command that has no --json form."""
     cmd = build_argv(argv, beans=beans, ledger=ledger, want_json=False)
     proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise BeansCommandError(argv, proc.returncode, proc.stderr)
+    return proc.stdout
+
+
+def run_input(argv: list[str], stdin: str, *, beans: str = "beans") -> str:
+    """Run a read-only `beans` command that reads stdin, such as
+    `chart render -`, and return its stdout."""
+    cmd = build_argv(argv, beans=beans, want_json=False)
+    proc = subprocess.run(cmd, input=stdin, capture_output=True, text=True)
     if proc.returncode != 0:
         raise BeansCommandError(argv, proc.returncode, proc.stderr)
     return proc.stdout

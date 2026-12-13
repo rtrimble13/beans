@@ -1,7 +1,8 @@
 # Charts for beans reports: evaluation and proposed design
 
-*13 December 2026. Roger chose the stdlib SVG approach. Part 1 below (the
-chart module and the CLI options) is implemented; part 2 (the skill) follows.*
+*13 December 2026. Roger chose the stdlib SVG approach. Part 1 (the chart
+module and the CLI options) shipped in beans 1.3.0; part 2 (the skill) is
+implemented as described below.*
 
 ## Recommendation in one paragraph
 
@@ -121,7 +122,7 @@ The text or JSON output is unchanged; `--chart` only adds a file. `beans chart
 render` is what lets the skill draw charts from data only it has, such as
 trend classifications, while keeping one renderer and one style.
 
-### 3. Skill: charts as a standard part of the report
+### 3. Skill: charts as a standard part of the report (implemented)
 
 **Period report, format 1.1** (an addition, so a minor bump). `build` writes
 the report plus a sibling folder, `report-2026-11-charts/`, with a fixed set
@@ -129,26 +130,26 @@ of charts at fixed places:
 
 | Section | Chart | Window |
 |---|---|---|
-| 2 Key figures | Net worth | 13 month-ends (month), 9 quarter-ends (quarter), every month of the year (year) |
+| 2 Key figures | Net worth | 13 month ends (month and year reports), 9 quarter ends (quarter) |
 | 2 Key figures | Income vs expenses | Trailing 12 months, or 8 quarters for a quarter report |
 | 3 Income statement | Largest expenses vs prior period and a year ago | The period |
 | 5 Cash flows | Cash waterfall | The period |
 | 7 Budget | Bullet bars | The period; omitted when no budgets are set |
 
 - Charts sit **above** the table they summarise, with alt text naming the
-  chart and window. Tables stay the source of truth.
+  chart. Tables stay the source of truth.
 - The digest covers each chart file's SHA-256, so `check` fails if a chart is
-  missing, stale or edited. No figure appears on a chart that is not in a
-  table, so the summary rule ("every figure comes from the report") is
-  unchanged.
+  missing, stale or edited. Charts plot some figures the tables do not print
+  (each month's income, say), so the summary rule is unchanged: every figure
+  the summary cites must come from a table, never from a chart.
 - `--no-charts` builds the 1.0-style report for anyone who wants a single file.
 
 **Trend briefing.** When a briefing is saved, `trend.py --chart` writes a
 "What changed" panel: one small multiple per reported finding, each with its
-verdict badge, the fitted line for `drift`, the break for `step`, and the
-outlier marked for `one-off`. Drift and step panels use a zoomed baseline,
-labelled, because on a zero baseline a 10% salary step looks flat. Stable accounts are never drawn, matching the rule that only
-three to five findings make the briefing.
+verdict badge, the fitted line for `drift` and the outlier marked for
+`one-off`. Drift and step panels use a zoomed baseline, labelled, because on
+a zero baseline a 10% salary step looks flat. Stable accounts are never
+drawn, and there are at most six panels.
 
 **SKILL.md** gains one guardrail: charts are generated, never drawn or edited
 by Claude, and the summary may refer to a chart but not read a number off it.

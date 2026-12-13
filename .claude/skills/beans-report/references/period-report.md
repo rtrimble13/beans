@@ -19,6 +19,7 @@ read against the last and against the next.
 | Part | Written by | Can change between runs on the same ledger? |
 |---|---|---|
 | Title, header, sections 2–10, footer | `period_report.py build` | No. Same ledger and date, same document. |
+| The charts in `report-<period>-charts/` | `period_report.py build`, drawn by `beans chart render` | No. Byte-identical on a rebuild. |
 | Section 1, the executive summary | You, the skill | Wording only. Its figures must come from sections 2–10. |
 | The digest line at the end | `build`, checked by `check` | Only by rebuilding |
 
@@ -37,7 +38,29 @@ the header and section 9 all say **PARTIAL**.
 The header table gives the period's dates, the comparison periods actually
 available, the currency, whether the books are closed through the period end,
 the ledger file, the generation date and beans version, and the format
-version (`beans-period-report/1.0`).
+version (`beans-period-report/1.1`).
+
+### Charts
+
+`build -o PATH` draws a fixed set of charts into a folder beside the report,
+`report-2026-11.md` → `report-2026-11-charts/`, and links each one at the top
+of its section, above the table it summarises:
+
+| Section | Chart | Window |
+|---|---|---|
+| 2 | `01-net-worth.svg`: net worth, a line | 13 month ends to the period end (9 quarter ends for a quarter report), never before the ledger's history; a partial period's last point is dashed |
+| 2 | `02-income-expenses.svg`: income and expenses, grouped bars | The twelve months to the last complete month (8 quarters for a quarter report; the months of the year for a year report) |
+| 3 | `03-largest-expenses.svg`: horizontal bars | The period's eight largest expense lines, against the prior period and the same period a year ago where the report compares them |
+| 5 | `04-cash-flow.svg`: a waterfall | Beginning cash through operating, investing and financing to ending cash |
+| 7 | `05-budget.svg`: % of each expense budget used | The period; omitted when no expense budgets are set |
+
+A chart with nothing to draw is left out and the rest are renumbered. Each
+link is followed by a `beans-report:chart` comment with the file's SHA-256;
+the digest covers those comments, and `check` re-hashes the files. The net
+worth points come from one `report balance --date` per month end, listed in
+section 10 like every other source. Charts need beans 1.3 or later; without
+it the report is built without them and section 9 says why. `--no-charts`, or
+writing to stdout, builds the report without them.
 
 | # | Section | Contents |
 |---|---|---|
@@ -144,6 +167,9 @@ A good one, for the November 2026 test ledger:
    or a percent sign. Signs, `$` and separators are ignored when matching, so
    `+1,086.00` matches `-1,086.00`. Dates, years and counts are not figures.
 5. The footer is present.
+6. Every chart the report links is beside it, unchanged since `build`.
+
+`check` validates 1.0 reports too; they simply have no charts.
 
 Hand a report over only after `check` passes. If it fails, fix the summary;
 if it fails on the digest, rebuild and rewrite the summary.
@@ -152,6 +178,6 @@ if it fails on the digest, rebuild and rewrite the summary.
 
 The format is a contract: people diff these files across months and may parse
 them. Change it only in `period_report.py`, with tests in
-`tests/test_skill_scripts.py`, and bump `FORMAT` (`beans-period-report/1.1`
+`tests/test_skill_scripts.py`, and bump `FORMAT` (`beans-period-report/1.2`
 for an addition, `2.0` for a removed or reordered section or a changed
-definition). Update this file in the same change.
+definition). 1.1 added the charts. Update this file in the same change.

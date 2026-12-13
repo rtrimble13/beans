@@ -1732,3 +1732,198 @@ def test_has_flows():
     assert period_report.has_flows({"income": {},
                                     "expenses": {"Expenses:Rent": "1.00"}})
     assert not period_report.has_flows({"income": {}, "expenses": {}})
+
+
+# -- charts: the period report and the trend briefing ------------------------
+
+report_charts = period_report.report_charts
+
+
+def _chart_data(**over):
+    """The slice of gathered data the chart specs read."""
+    data = {
+        "decimals": 2,
+        "period": {"key": "2026-08", "grain": "month", "label": "August 2026",
+                   "start": "2026-08-01", "end": "2026-08-31",
+                   "partial": False},
+        "networth": {"rows": [
+            {"month": "2026-06", "as_of": "2026-06-30", "net_worth": "100.00"},
+            {"month": "2026-07", "as_of": "2026-07-31", "net_worth": "150.00"},
+            {"month": "2026-08", "as_of": "2026-08-31", "net_worth": "175.00"},
+        ]},
+        "monthly": {"grain": "month", "rows": [
+            {"period": "2026-07", "income": "500.00", "expenses": "350.00",
+             "partial": False},
+            {"period": "2026-08", "income": "500.00", "expenses": "325.00",
+             "partial": False}]},
+        "income": {"expenses": {"Expenses:Housing:Rent": "300.00",
+                                "Expenses:Food:Groceries": "25.00",
+                                "Expenses:Other": "0.00"}},
+        "prior": {"label": "July 2026", "flows": True, "income": {
+            "expenses": {"Expenses:Housing:Rent": "300.00",
+                         "Expenses:Health": "50.00"}}},
+        "year_ago": None,
+        "cashflow": {"cash_beginning": "1000.00", "net_operating": "175.00",
+                     "net_investing": "0.00", "net_financing": "0.00",
+                     "cash_ending": "1175.00"},
+        "budget": {"rows": [
+            {"account": "Expenses:Food:Groceries", "type": "expense",
+             "budget": "20.00", "actual": "25.00"},
+            {"account": "Income:Salary", "type": "income",
+             "budget": "500.00", "actual": "500.00"}]},
+    }
+    data.update(over)
+    return data
+
+
+def test_period_report_carries_a_fixed_set_of_charts():
+    specs = report_charts.period_specs(_chart_data())
+    assert [(s, n) for s, n, _ in specs] == [
+        (2, "net-worth"), (2, "income-expenses"), (3, "largest-expenses"),
+        (5, "cash-flow"), (7, "budget")]
+    by_name = {n: spec for _, n, spec in specs}
+    # Figures pass through as beans printed them: no arithmetic here.
+    assert by_name["net-worth"]["series"][0]["values"] == \
+        ["100.00", "150.00", "175.00"]
+    assert by_name["income-expenses"]["series"][1]["values"] == \
+        ["350.00", "325.00"]
+    largest = by_name["largest-expenses"]
+    # Zero lines are left out; a line only the prior period had is not a
+    # largest expense of this one.
+    assert largest["categories"] == ["Housing · Rent",
+                                     "Food · Groceries"]
+    assert largest["series"][1] == {"name": "July 2026",
+                                    "values": ["300.00", "0"]}
+    assert [r["label"] for r in by_name["budget"]["rows"]] == \
+        ["Food · Groceries"]      # expense budgets only
+    assert by_name["cash-flow"]["steps"][-1]["value"] == "1175.00"
+
+
+def test_a_chart_without_data_is_left_out_not_drawn_empty():
+    data = _chart_data(networth={"rows": []}, monthly=None, budget=None,
+                       prior={"label": "July 2026", "flows": False})
+    names = [n for _, n, _ in report_charts.period_specs(data)]
+    assert names == ["largest-expenses", "cash-flow"]
+    largest = report_charts.period_specs(data)[0][2]
+    assert len(largest["series"]) == 1      # no comparison to draw
+
+
+def test_a_partial_period_end_is_marked_on_the_net_worth_chart():
+    data = _chart_data()
+    data["networth"]["rows"][-1]["as_of"] = "2026-08-04"
+    data["period"].update(end="2026-08-04", partial=True)
+    spec = report_charts.period_specs(data)[0][2]
+    assert spec["partial"] == [False, False, True]
+
+
+def test_chart_render_is_read_only_only_without_an_output_file():
+    beans_io.assert_read_only(["chart", "render", "-"])
+    for argv in (["chart", "render", "-", "-o", "x.svg"],
+                 ["chart", "render", "spec.json", "--output", "x.svg"],
+                 ["chart", "render", "-", "--output=x.svg"]):
+        with pytest.raises(beans_io.NotReadOnly):
+            beans_io.assert_read_only(argv)
+
+
+def test_trend_spec_draws_one_panel_per_finding():
+    series_doc = {"grain": "month", "decimals": 2,
+                  "totals": {"total_income": ["100"] * 6},
+                  "accounts": {
+                      "Expenses:Food:Groceries":
+                          ["100", "110", "120", "130", "140", "150"],
+                      "Expenses:Health": ["0", "0", "900", "0", "0", "0"]}}
+    result = trend.analyze(series_doc, floor_pct=Decimal("1"),
+                           floor_abs=Decimal("0"), min_periods=6)
+    spec = report_charts.trend_spec(series_doc, result)
+    panels = {p["title"]: p for p in spec["panels"]}
+    drift = panels["Food · Groceries"]
+    assert drift["badge"] == "drift" and drift["zero"] is False
+    assert drift["fit"] == ["100.0000", "10.0000"]
+    assert drift["note"] == "+10.00 a month; now 150.00"
+    one_off = panels["Health"]
+    assert one_off["badge"] == "one-off" and one_off["mark"] == 2
+    assert report_charts.trend_spec(series_doc, {"findings": []}) is None
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_period_report_charts_end_to_end(trending_ledger, tmp_path):
+    out = tmp_path / "report-2026-08.md"
+    argv = ["build", "--period", "2026-08", "--as-of", "2026-09-04",
+            "-f", trending_ledger, "-o", str(out)]
+    assert period_report.main(argv) == 0
+    text = out.read_text()
+    folder = tmp_path / "report-2026-08-charts"
+    names = sorted(p.name for p in folder.iterdir())
+    # No budgets in this ledger, so no budget chart.
+    assert names == ["01-net-worth.svg", "02-income-expenses.svg",
+                     "03-largest-expenses.svg", "04-cash-flow.svg"]
+    key_figures = text.split("## 2. Key figures")[1].split("## 3.")[0]
+    assert key_figures.index("![Net worth](report-2026-08-charts/"
+                             "01-net-worth.svg)") < key_figures.index("| Measure")
+    assert "| Format | beans-period-report/1.1 |" in text
+    assert "beans report balance --date 2025-08-31 --json" in text
+    # Byte-identical on a rebuild.
+    before = {n: (folder / n).read_bytes() for n in names}
+    assert period_report.main(argv) == 0
+    assert out.read_text() == text
+    assert {n: (folder / n).read_bytes() for n in names} == before
+
+    summary = ("**Headline:** Net income of 3,480.00.\n\n"
+               "1. Runway is 23.2 months on trailing expenses.")
+    done = _with_summary(text, summary)
+    assert period_report.check(done, report_dir=str(tmp_path)) == []
+    (folder / "04-cash-flow.svg").write_text("<svg/>")
+    assert any("04-cash-flow.svg has changed" in p for p in
+               period_report.check(done, report_dir=str(tmp_path)))
+    (folder / "04-cash-flow.svg").unlink()
+    assert any("04-cash-flow.svg is missing" in p for p in
+               period_report.check(done, report_dir=str(tmp_path)))
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_period_report_without_charts(trending_ledger, tmp_path):
+    out = tmp_path / "r.md"
+    assert period_report.main(["build", "--period", "2026-08", "--as-of",
+                               "2026-09-04", "-f", trending_ledger,
+                               "--no-charts", "-o", str(out)]) == 0
+    text = out.read_text()
+    assert "![" not in text and "beans-report:chart" not in text
+    assert not (tmp_path / "r-charts").exists()
+    assert "beans report balance --date 2025-08-31" not in text
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_period_report_says_so_when_beans_cannot_draw(trending_ledger,
+                                                      tmp_path):
+    period = period_report.make_period("2026-08")
+    data = period_report.gather(period, today=date(2026, 9, 4),
+                                ledger=trending_ledger, charts=True)
+    charts = period_report.make_charts(data, tmp_path / "r.md",
+                                       beans=shutil.which("false"))
+    assert charts == []
+    assert not (tmp_path / "r-charts").exists()
+    text = period_report.render(data, charts)
+    assert "Charts are omitted: drawing them needs `beans chart render`" \
+        in text
+
+
+def test_check_still_accepts_a_1_0_report():
+    text = "| Format | beans-period-report/1.0 |\n"
+    assert not any("not a beans-period-report" in p
+                   for p in period_report.check(text))
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_trend_chart_end_to_end(trending_ledger, tmp_path):
+    series_path, chart = tmp_path / "s.json", tmp_path / "findings.svg"
+    assert series.main(["--months", "12", "--end", "2026-08",
+                        "-f", trending_ledger, "-o", str(series_path)]) == 0
+    assert trend.main([str(series_path), "--chart", str(chart),
+                       "-o", str(tmp_path / "t.json")]) == 0
+    svg = chart.read_text()
+    assert svg.startswith("<svg") and "What changed" in svg
+    assert "DRIFT" in svg and "ONE-OFF" in svg
