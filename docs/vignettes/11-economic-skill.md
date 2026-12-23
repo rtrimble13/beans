@@ -49,9 +49,10 @@ beans economic npv --inflation 3%    #    -$114,889.96
 beans economic npv --work-years 15   #     $96,467.61
 ```
 
-Three percent inflation — an unremarkable number — takes this household from
-half a million ahead to **a hundred thousand behind**. Nothing is wrong with
-the arithmetic. The figure simply is not a fact about the household; it is a
+One growth assumption takes this household from half a million ahead to **a
+hundred thousand behind**. (That flag raises spending alone. Real inflation
+would raise pay and the discount rate too, which is why step 3 settles the
+basis first.) Nothing is wrong with the arithmetic. The figure simply is not a fact about the household; it is a
 fact about the inputs, and the default inputs were nobody's considered opinion.
 
 That is the job. Not to compute the number — `beans` does that — but to find
@@ -104,25 +105,32 @@ The last one is worth asking about precisely because
 `beans economic create-template` has **no section for it**; the skill writes
 one.
 
-Suppose the answers are: retire September 2046; spending drops about 20% then;
-a workplace pension of $2,400/month, index-linked, from the same date; no
-inheritance being planned around; no specific bequest; nothing else known.
-Those become:
+Before any rate, Claude settles the **basis**. Real, the default, means today's
+dollars and rates with inflation taken off. Every rate in the plan has to follow
+it: a real discount rate beside spending that grows by inflation makes a sound
+plan look insolvent.
+
+Suppose the answers are: today's dollars; pay rising 1% a year faster than
+prices; retire September 2046; spending drops about 20% then; a workplace
+pension of $2,400/month, index-linked, from the same date; no inheritance being
+planned around; no specific bequest; nothing else known. Those become:
 
 ```json
 {
   "as_of": "2026-09-04",
-  "settings": {"discount_rate": "3%", "income_growth": "1%",
-               "inflation": "2%", "work_years": 20, "live_years": 40},
+  "settings": {"basis": "real", "discount_rate": "3%",
+               "discount_rate_source": "20-year TIPS yield, for illustration",
+               "income_growth": "0%", "inflation": "0%",
+               "work_years": 20, "live_years": 40},
   "lines": {
     "income": {"mode": "stream", "note": "Salary as now; stops in September 2046.",
       "segments": [{"from": "2026-09-01", "amount": "6600", "growth": "1%"},
                    {"from": "2046-09-01", "amount": "0"}]},
     "consumption": {"mode": "stream", "note": "Drops ~20% once commute and mortgage go.",
-      "segments": [{"from": "2026-09-01", "amount": "3150", "growth": "2%"},
-                   {"from": "2046-09-01", "amount": "2520", "growth": "2%"}]},
+      "segments": [{"from": "2026-09-01", "amount": "3150", "growth": "0%"},
+                   {"from": "2046-09-01", "amount": "2520", "growth": "0%"}]},
     "pension": {"mode": "stream", "note": "Workplace pension, index-linked.",
-      "segments": [{"from": "2046-09-01", "amount": "2400", "growth": "2%"}]},
+      "segments": [{"from": "2046-09-01", "amount": "2400", "growth": "0%"}]},
     "inheritance": {"mode": "none", "note": "Not planning around it."},
     "bequest": {"mode": "none", "note": "Nothing specific intended."},
     "other": {"mode": "none", "note": "Nothing large and known."}
@@ -141,14 +149,27 @@ claim that there is no pension, and the skill will not let that be silent.
 
 ```text
 wrote plan.md
-  economic net worth: 666804.20 (accounting: 63142.00)
+  economic net worth: 784321.46 (accounting: 63142.00)
   modelled as zero: Expected inheritance, Bequests, Other obligations
+  basis: real — today's dollars; every rate excludes inflation
 ```
 
 It validated every field, refused any ambiguous rate, chose the right table
 shape per mode, and — before the file landed — proved it parses by running
 `beans economic npv --file` against a temporary copy. A document this skill
 wrote is always one `beans` can read.
+
+It also checked the basis. Give both spending rows 2% growth and it still writes
+the document, with a question:
+
+```text
+  economic net worth: 618170.83 (accounting: 63142.00)
+  warning: consumption grows 2% a year above inflation, because this plan is in
+  today's dollars. Correct it, or give lines.consumption.growth_reason.
+```
+
+If that 2% was inflation, the plan just lost $166,151 to a mistake. If this
+household's costs really will outrun prices, `growth_reason` records why.
 
 It also will not overwrite an existing plan. Yours is an audit trail; keep it.
 
@@ -160,18 +181,18 @@ beans economic bs --file plan.md
 Economic Assets
   Financial Capital             65,042.00
   Human Capital              1,299,342.20
-  Pension / Benefits           286,901.59
+  Pension / Benefits           238,268.22
 -----------------------------------------
-Total Economic Assets       $1,651,285.79
+Total Economic Assets       $1,602,652.42
 
 Economic Liabilities
   Financial Liabilities          1,900.00
-  Future Consumption           982,581.59
+  Future Consumption           816,430.96
 -----------------------------------------
-Total Economic Liabilities    $984,481.59
+Total Economic Liabilities    $818,330.96
 
 -----------------------------------------
-Economic Net Worth            $666,804.20
+Economic Net Worth            $784,321.46
 Accounting Net Worth           $63,142.00
 ```
 
@@ -182,57 +203,49 @@ Accounting Net Worth           $63,142.00
 ```
 
 ```text
-drivers : ['discount_rate', 'live_years']
 inert   : ['income_growth', 'inflation', 'work_years']
 flips   : {}
 
-  discount rate                  501,778.92 ..   781,228.09   span 279,449.17
-      (1% → 781,228.09 … 7% → 501,778.92; monotonic on this plan)
-  income growth                  666,804.20 ..   666,804.20   span       0.00
-  inflation                      666,804.20 ..   666,804.20   span       0.00
-  years until you stop working   666,804.20 ..   666,804.20   span       0.00
-  planning horizon               660,636.49 ..   673,619.15   span  12,982.66
+  date you stop working          244,798.45 .. 1,229,968.95   span 985,170.50
+      (10 years earlier .. 10 years later)
+  income from work               524,453.02 .. 1,044,189.90   span 519,736.88
+      (20% lower .. 20% higher; breaks even at -60.4%)
+  discount rate                  572,614.63 ..   935,485.14   span 362,870.51
+      (7% .. 1%; monotonic on this plan)
+  spending                       621,035.26 ..   947,607.65   span 326,572.39
+      (20% higher .. 20% lower; breaks even at +96.1%)
+  growth in income               671,406.43 ..   912,538.14   span 241,131.71
+  growth in spending             706,524.48 ..   852,975.87   span 146,451.39
+  pension and benefits           736,667.82 ..   831,975.11   span  95,307.29
+  growth in benefits             764,236.62 ..   807,088.81   span  42,852.19
+  planning horizon               780,563.42 ..   789,392.39   span   8,828.97
 ```
 
-Compare that with the same sweep before the interview, on the `auto` defaults:
+**`inert` is not a clean result.** Every line is now an explicit schedule
+carrying its own growth, so the global `income_growth`, `inflation` and
+`work_years` settings no longer feed anything. Sweeping them moves nothing
+because they are disconnected, not because the plan is robust.
+
+So the skill tests the schedules themselves. It varies each line's amounts, its
+growth, and the date work stops, in a temporary copy, and leaves `plan.md`
+alone. One extra point of growth in spending costs $77,797. Stopping work is by
+far the largest question here.
+
+### What was not tested
+
+`flips` is empty, and that sentence needs the next one. The output lists what
+the sweeps say nothing about:
 
 ```text
-drivers : ['inflation', 'income_growth', 'work_years', 'live_years', 'discount_rate']
-flips   : inflation → negative above 2.5962%
-
-  inflation                      span 971,534.25
-  income growth                  span 811,655.59
-  years until you stop working   span 724,726.15
+dates of: pension and benefits
+    only the amounts are varied; move a date in a second document and use --compare
+changes that happen together
+    each assumption is varied alone; losing an earner, for example, changes
+    income, spending and benefits, and needs its own document and --compare
 ```
 
-**The plan did not become immune to inflation.** Inflation went *inert*. Every
-line is now an explicit schedule carrying its own growth, so the global
-`inflation` setting no longer feeds anything — sweeping it moves nothing
-because it is disconnected, not because the plan is robust.
-
-This is the single easiest way to fool yourself with this tool, and it is why
-the skill reports `inert` separately from a small span. A zero span is not a
-result.
-
-### Testing it properly
-
-On a pinned plan you test inflation by changing the schedule and comparing two
-documents:
-
-```sh
-# consumption segments at 3% growth instead of 2%
-./build_config.py answers-inflation.json -o inflation.md
-./sensitivity.py --file plan.md --compare inflation.md
-```
-
-```text
-economic_net_worth       666,804.20 ->   566,243.32   -100,560.88
-future_consumption       982,581.59 -> 1,083,142.47   +100,560.88
-```
-
-One extra point of inflation on spending costs **$100,561** in today's dollars.
-That is the real answer to "how exposed am I to inflation?", and it took a
-scenario, not a sweep.
+"Nothing takes this negative" would be a claim. "Nothing that was tested takes
+this negative" is a result.
 
 ## 6. A decision, priced
 
@@ -240,19 +253,21 @@ scenario, not a sweep.
 what would retiring five years earlier cost me?
 ```
 
-A second document, then a diff:
+The sweep moved the date and the drop in spending, and left the pension where it
+was: $527,411. Suppose the pension can start at the same time. That is a second
+document, then a diff:
 
 ```text
-economic_net_worth      666,804.20 ->   540,012.88   -126,791.32
+economic_net_worth      784,321.46 ->   612,837.25   -171,484.21
 human_capital         1,299,342.20 -> 1,020,007.54   -279,334.66
-future_consumption      982,581.59 ->   949,838.53    -32,743.06
-other_benefits          286,901.59 ->   406,701.87   +119,800.28
+future_consumption      816,430.96 ->   794,006.61    -22,424.35
+other_benefits          238,268.22 ->   323,694.32    +85,426.10
 financial_capital        65,042.00 ->    65,042.00         +0.00
 ```
 
-Five years costs **$126,791** in today's dollars — and the decomposition is the
-interesting part: $279,335 of forgone earnings, offset by $119,800 of pension
-drawn five years earlier and $32,743 of lower lifetime spending. Financial
+Five years costs **$171,484** in today's dollars — and the decomposition is the
+interesting part: $279,335 of forgone earnings, offset by $85,426 of pension
+drawn five years earlier and $22,424 of lower lifetime spending. Financial
 capital does not move, because the books are the books.
 
 That delta is also more robust than either level, since both scenarios share
@@ -264,22 +279,25 @@ every other assumption.
 ECONOMIC BALANCE SHEET — 2026-09-04
 
 Accounting net worth (from the books):   $63,142.00
-Economic net worth (model output):      $666,804.20
+Economic net worth (model output):      $784,321.46
 
-It rests on: retirement Sept 2046, spending -20% at retirement, a $2,400/mo
-             index-linked pension, 3% discount, 2% inflation, 40-year horizon.
+Basis:       today's dollars, 3% discount rate (20-year TIPS yield)
+It rests on: retirement Sept 2046, pay rising 1% a year above prices, spending
+             -20% at retirement, a $2,400/mo index-linked pension, 40-year
+             horizon.
 Backed by:   13 months of history projected 25 years forward (1:23), on a
              run-rate that is currently drifting upward.
 
 What moves it, most first:
-  1. Discount rate — $781,228 at 1% down to $501,779 at 7%, monotonic here.
+  1. When work stops — $527,411 five years earlier, $1,017,812 five later.
+  2. Income — $524,453 to $1,044,190 across ±20%. Breaks even 60% lower.
+  3. Discount rate — $935,485 at 1% down to $572,615 at 7%, monotonic here.
      (On the auto defaults this same sweep is NOT monotonic — it peaks near
      3%. Which shape you get depends on the horizons in play, so check.)
-  2. Planning horizon — $660,636 to $673,619 across ±10 years.
-  Inert: income growth, inflation, working years — your schedules pin them.
-  Tested separately: +1pt inflation on spending costs $100,561.
+  4. Spending — $621,035 to $947,608 across ±20%.
 
-Nothing in the swept ranges takes this negative.
+Nothing that was tested takes this negative.
+Not tested: losing the job and drawing the pension early, together.
 
 Excluded (modelled as zero): expected inheritance (not planning around it),
 bequests (nothing intended), other obligations (nothing known).
@@ -292,9 +310,10 @@ Not licensed financial advice.
 A written plan, a number, and — the point — a ranked account of what that
 number depends on. Along the way the skill declined to:
 
-- state $666,804.20 without the assumptions that produced it;
+- state $784,321.46 without the assumptions that produced it;
 - let three unmentioned lines become silent zeros;
-- report inflation as "no effect" when it was merely disconnected;
+- report a disconnected setting as "no effect", or an untested one as safe;
+- mix rates that include inflation with rates that do not, without asking;
 - call a higher discount rate "conservative" without checking the direction —
   on the auto defaults that sweep peaks in the middle, so the direction is not
   something you can assume;
@@ -319,5 +338,5 @@ number depends on. Along the way the skill declined to:
 Cleanup:
 
 ```sh
-rm /tmp/econ-demo.db plan.md inflation.md
+rm /tmp/econ-demo.db plan.md retire-early.md
 ```

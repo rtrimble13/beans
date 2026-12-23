@@ -10,9 +10,11 @@ What you hand `build_config.py`. Everything optional except
 {
   "as_of": "2026-09-04",
   "settings": {
+    "basis": "real",
     "discount_rate": "3%",
-    "income_growth": "1%",
-    "inflation": "2%",
+    "discount_rate_source": "20-year TIPS yield, 2026-09-03",
+    "income_growth": "0%",
+    "inflation": "0%",
     "work_years": 25,
     "live_years": 40,
     "lookback_months": 12
@@ -29,7 +31,7 @@ What you hand `build_config.py`. Everything optional except
     "consumption": {"mode": "auto", "note": "From the ledger run-rate."},
     "pension": {
       "mode": "stream",
-      "segments": [{"from": "2046-09-01", "amount": "2400", "growth": "2%"}]
+      "segments": [{"from": "2046-09-01", "amount": "2400", "growth": "0%"}]
     },
     "inheritance": {
       "mode": "stream",
@@ -37,7 +39,8 @@ What you hand `build_config.py`. Everything optional except
     },
     "bequest": {"mode": "none", "note": "Nothing planned."},
     "other": {"mode": "scalar", "amount": "500", "growth": "2%", "years": 10,
-              "note": "Care costs for a parent."}
+              "note": "Care costs for a parent.",
+              "growth_reason": "Care costs have outrun prices."}
   }
 }
 ```
@@ -83,6 +86,26 @@ it produced can never be re-read as a fraction.
 
 Negative growth is allowed (a declining income, deflation); a negative discount
 rate is not.
+
+## One basis
+
+`settings.basis` is `real` (today's dollars, rates without inflation) or
+`nominal` (future dollars, rates with it). Left out, the plan is read as real
+and a warning says so. The document states the basis in its first lines, and
+`sensitivity.py` repeats it.
+
+`build_config.py` warns, and still writes the document, when:
+
+| Basis | It asks about |
+|---|---|
+| `real` | spending, a benefit, a bequest or an obligation that grows at all |
+| `real` | pay that grows more than 2% a year, or a discount rate above 4% |
+| `nominal` | spending that does not grow |
+| either | no `basis`, or no `discount_rate_source` |
+
+Each may be right. The answer is a corrected rate, or the reason: `growth_reason`
+on the line, or `rate_reason` in the settings for the discount rate. Reasons are
+written into the document, and so is any warning left unanswered.
 
 ## The document it writes
 

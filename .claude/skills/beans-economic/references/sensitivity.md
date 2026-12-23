@@ -9,7 +9,7 @@ on one ledger, changing one assumption at a time and nothing else:
 |---|---:|
 | defaults (3% / 0% / 0% / 25y / 40y) | $512,714.80 |
 | income growth 3% | $1,069,479.92 |
-| inflation 3% | −$114,889.96 |
+| spending growing 3%, discount rate unchanged | −$114,889.96 |
 | work-years 15 | $96,467.61 |
 
 Quoting `$512,714.80` alone is not wrong so much as it is unfinished. The
@@ -18,8 +18,26 @@ useful output is the range and the name of whichever input produces most of it.
 ## `drivers` — what to lead with
 
 Every swept assumption, ranked by the span it produces across its band. On the
-worked example: inflation ($971,534) > income growth ($811,656) > working years
-($724,726) > horizon ($230,926) > discount rate ($64,536).
+worked example: spending growth, set by `inflation` ($971,534) > income growth
+($811,656) > working years ($724,726) > horizon ($230,926) > discount rate
+($64,536).
+
+The bands are a convention, not a forecast. A line that moves most across ±20%
+matters most only if ±20% is about as likely for it as for the others.
+
+## The schedules
+
+A dated schedule is tested directly, in a temporary copy of the plan:
+
+| Parameter | What is varied |
+|---|---|
+| `income_level`, `spending_level`, `pension_level`, `inheritance_level`, `bequest_level`, `other_level` | Every amount on the line, by ±10% and ±20%. Lines on `auto` or `scalar` too. |
+| `income_schedule_growth`, `spending_schedule_growth`, `pension_schedule_growth` | Growth on every row, by ±0.5 and ±1 point. A row that starts later still starts from its stated amount. |
+| `retirement_date` | The date income stops, by ±5 and ±10 years. A change in spending dated the same day moves with it. Benefits do not. |
+
+`moves_with_it` and `caution` on the retirement sweep say what moved. Repeat
+them: stopping work early often changes the pension as well, and that needs its
+own document.
 
 Lead the briefing with that order. It tells the user which of their own answers
 deserves more thought, which is the actionable part.
@@ -28,13 +46,27 @@ deserves more thought, which is the actionable part.
 
 Found by bisection between the two grid points that straddle zero:
 
-> Your plan goes negative above **2.60%** long-run inflation.
+> Your plan goes negative if spending outruns prices by more than **2.60%** a year.
 
 That is concrete, checkable against the world, and impossible to get from a
 single run. Report it whenever the boundary falls inside a plausible band —
 and note when it does *not*, which is itself reassuring:
 
-> Nothing in the swept ranges takes this negative.
+> Nothing that was tested takes this negative.
+
+Then say what was not tested. `not_tested` lists it, and it is never empty,
+because each assumption is varied alone. An amount also has a `break_even` when
+its crossing lies outside ±20%, which is the better sentence:
+
+> Income would have to be **57%** lower for the plan to go negative.
+
+## `inflation` is a test of spending, not of inflation
+
+The `inflation` setting feeds spending on `auto` and nothing else. The discount
+rate stays where it is. So the sweep asks what happens if this household's costs
+outrun prices, and its `caution` says so. General inflation raises the discount
+rate, pay and spending together, and moves the answer very little. Never brief
+this sweep as "your plan fails if inflation passes 2.6%".
 
 ## `inert` — the false-robustness trap
 
@@ -47,8 +79,8 @@ This matters because sweeping them and seeing no movement looks like stability.
 It is not. Say which parameters were inert and why:
 
 > `income_growth` and `work_years` are inert here — your human capital is an
-> explicit schedule, so those global settings no longer feed it. To test a
-> different retirement date, change the schedule and compare the two documents.
+> explicit schedule, so those global settings no longer feed it. The schedule
+> was tested instead: see `income_schedule_growth` and `retirement_date`.
 
 ## `monotonic` — and the discount rate, which is not
 
@@ -102,5 +134,6 @@ documents share, so it is more robust than either level.
 ## Cost
 
 One `beans economic npv` run per grid point, plus up to fourteen bisection
-steps per sign flip: roughly forty runs, a few seconds. All read-only. Narrow
-it with `--sweep inflation,work_years` when only one question is live.
+steps per sign flip: roughly sixty runs, about ten seconds. All read-only.
+Narrow it with `--sweep income_level,retirement_date` when only one question is
+live; whatever that leaves out is listed under `not_tested`.

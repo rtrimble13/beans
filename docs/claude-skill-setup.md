@@ -297,7 +297,7 @@ build my economic balance sheet
 can I afford to retire at 60?
 ```
 ```
-how sensitive is my plan to inflation?
+how much could my income fall before the plan fails?
 ```
 
 What Claude will do, in order:
@@ -318,8 +318,8 @@ What Claude will do, in order:
    one for scenarios.
 4. **Stress-test** — re-runs the model across each assumption and reports which
    one moves the answer most, the point at which economic net worth crosses
-   zero, and which inputs your config has pinned so sweeping them proves
-   nothing.
+   zero, and what was not tested. Income, spending, benefits and the retirement
+   date are tested even when you gave them as dated schedules.
 5. **Brief** — the figure, its assumptions, the range, and every excluded line.
 
 ### What `beans-economic` will not do
@@ -388,7 +388,8 @@ have Claude reading around your Windows profile.
 | A trend briefing looks wrong for the current month | It excludes the month in progress on purpose — a part-elapsed period is not comparable. See §3. |
 | `beans-economic` refuses a rate like `0.03` | Deliberate. `beans` would read it as 0.03%, not 3%. Write `3%`. |
 | Two economic figures differ and nothing changed | `beans economic bs` with no config and `beans economic create-template` use different growth/inflation defaults (0%/0% vs 1%/2%). Preflight reports both; set them explicitly. |
-| `beans-economic` says a parameter is "inert" | Your config pins that line — a `stream` schedule carries its own growth and end date, so the global setting no longer feeds it. Edit the schedule and compare two documents instead. |
+| `beans-economic` says a parameter is "inert" | Your config pins that line — a `stream` schedule carries its own growth and end date, so the global setting no longer feeds it. The schedule itself is tested instead: see `income_level`, `income_schedule_growth` and `retirement_date` in the same output. |
+| `beans-economic` warns that a line "grows above inflation" | Your plan is in today's dollars, so its rates exclude inflation. Set the growth to `0%`, or give the reason it outruns prices. |
 | `beans: command not found` in Claude's output | `beans` is not on the PATH Claude Code inherits. Check `command -v beans` in the *same shell* you launch `claude` from; if you use a virtualenv, activate it before launching. |
 | Claude is importing into the wrong ledger | The skill reports which ledger it resolved during preflight. Set `BEANS_LEDGER`, or tell Claude the path — it passes `beans -f PATH`. |
 | `invalid date: '10/02/2026'` | Expected: `beans` accepts only `YYYY-MM-DD`. The skill's `normalize_csv.py` rewrites the file; ask Claude to normalize it first. |
@@ -464,7 +465,8 @@ tells you whether your ledger can support a trend read at all.
 └── scripts/
     ├── econ_io.py                  read-only whitelist, the ambiguous-rate guard
     ├── preflight.py                what is known before anything is assumed
-    ├── build_config.py             answers -> a validated config document
+    ├── build_config.py             answers -> a validated config document, on one basis
+    ├── plan_doc.py                 change one thing in a copy of a plan
     └── sensitivity.py              sweeps, sign-flip boundary, scenario diff
 ```
 
