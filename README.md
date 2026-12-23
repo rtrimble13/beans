@@ -916,7 +916,7 @@ completely constant:
 |---|---:|
 | defaults | $512,714.80 |
 | income growth 3% | $1,069,479.92 |
-| **inflation 3%** | **−$114,889.96** |
+| **spending growing 3% a year, discount rate unchanged** | **−$114,889.96** |
 
 So this skill does the two things a single command cannot. It **interviews you**
 for the six forward-looking lines — when you stop working, what happens to
@@ -927,19 +927,20 @@ against it before the file lands. Then it **stress-tests** the result:
 ```
 build my economic balance sheet
 what would retiring five years earlier cost me?
-how sensitive is my plan to inflation?
+how much could my income fall before the plan fails?
 ```
 
 It reports which assumption moves the answer most, the value at which economic
-net worth crosses zero (*"negative above 2.60% long-run inflation"*), which
-inputs your config has pinned so sweeping them proves nothing, and — for a
-decision question — the scenario delta decomposed by line, which is the cost of
+net worth crosses zero (*"negative if work stops before 2039"*), what it did
+not test, and — for a decision question — the scenario delta decomposed by line, which is the cost of
 that decision in today's dollars.
 
 Three things it will not do: state a figure without the assumptions that
 produced it, let a line you never mentioned become a silent zero, or write to
 your ledger. It also refuses an ambiguous rate — `beans` reads a bare `0.03` as
-0.03%, not 3%, and that alone nearly doubles future consumption.
+0.03%, not 3%, and that alone nearly doubles future consumption. And it asks
+when some rates seem to include inflation and others not, a mix that can make a
+sound plan look insolvent.
 
 Walkthrough: the
 [economic balance sheet vignette](docs/vignettes/11-economic-skill.md).

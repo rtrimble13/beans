@@ -9,8 +9,8 @@ description: >-
   derive from the books (future income, spending, pension, inheritance, bequests,
   obligations), writes a validated `beans economic` config document from the
   answers, then reports what the answer actually depends on: which assumption
-  moves it most, whether it is monotonic, and the inflation or retirement date at
-  which economic net worth crosses zero. Read-only against the ledger — the
+  moves it most, whether it is monotonic, and the income, spending or retirement
+  date at which economic net worth crosses zero. Read-only against the ledger — the
   forward-looking inputs are assumptions and are never posted. Not for ordinary
   reporting (that is `beans report` and the beans-report skill), not for
   importing statements (beans-import), and not for simply narrating one economic
@@ -30,12 +30,16 @@ On one real ledger, holding the books completely constant:
 |---|---:|
 | defaults | $512,714.80 |
 | income growth 3% | $1,069,479.92 |
-| **inflation 3%** | **−$114,889.96** |
+| **spending growing 3% a year, discount rate unchanged** | **−$114,889.96** |
 
-A single unremarkable inflation assumption takes that household from half a
-million ahead to a hundred thousand behind. Nothing was wrong with the
-arithmetic. The number is simply not a fact about the household; it is a fact
-about the inputs.
+One growth assumption takes that household from half a million ahead to a
+hundred thousand behind. Nothing was wrong with the arithmetic. The number is
+simply not a fact about the household; it is a fact about the inputs.
+
+The last row is also a warning. Three percent *inflation* would raise the
+discount rate and income too, and change little. Raising spending alone says
+that this household's costs outrun prices by 3% a year for forty years. See
+[one basis](#one-basis-real-or-nominal).
 
 So the deliverable here is never a number. It is **a number, its assumptions,
 and the range those assumptions produce** — with the input that matters most
@@ -73,6 +77,9 @@ Non-negotiable. If one conflicts with what you were asked, say so and stop.
 6. **Rates always carry a `%`.** `beans` reads a bare `0.03` as 0.03%, not 3%,
    and nearly doubles future consumption without complaining. `econ_io.parse_rate`
    refuses the ambiguous form; do not work around it.
+   **And they share one basis.** Real or nominal, never both. If
+   `build_config.py` prints a basis warning, ask the user and either correct
+   the rate or record their reason. Never brief with one unanswered.
 7. **Never overwrite an existing config document.** It is somebody's plan.
    Write a new file and say why.
 8. **Never write to the ledger**, and never run `beans economic create-template`
@@ -125,6 +132,27 @@ Two answers deserve pushing back on, gently, every time:
 - *"Assume I work to 65"* when the user has not thought about it. It is the
   second-largest driver in most plans; it deserves a real answer.
 
+### One basis: real or nominal
+
+Settle this before any rate. **Default to real**: today's dollars, and every
+rate with inflation taken off. People think in today's dollars, and Social
+Security statements quote them.
+
+| | Real (default) | Nominal |
+|---|---|---|
+| Discount rate | A TIPS yield | A Treasury yield |
+| Pay | Growth above inflation, often 0% to 1% | Growth including inflation |
+| Spending | 0%, unless it outruns prices | Inflation |
+| Indexed pension | 0% | Inflation |
+| Unindexed pension | Minus inflation | 0% |
+| Amounts that start later | Today's dollars | Dollars of that year |
+
+Mixing them is the easiest way to get a wrong answer that looks right. On one
+plan, all real gives $1,483,374 and all nominal $1,491,764. A real discount
+rate with spending inflated at 2% gives −$48,934.
+
+Ask for the discount rate's source and date as well, and record both.
+
 ## Phase 2 — Build the document
 
 Collect the answers into the JSON schema in `references/config-format.md`, then:
@@ -138,6 +166,11 @@ shape per mode, and **proves the result parses by running
 `beans economic npv --file` against it before the file lands**. It will not
 overwrite an existing plan.
 
+It writes the basis and the discount rate's source at the top, and **warns when
+the rates look as if they are on two bases**. A warning is a question for the
+user, not a refusal: health costs can really outrun prices. Correct the rate,
+or put the user's reason in `growth_reason`, and build again under a new name.
+
 Show the user the document. It is the audit trail of their assumptions and it
 is meant to be read, kept, and diffed later.
 
@@ -148,17 +181,27 @@ is meant to be read, kept, and diffed later.
 ./sensitivity.py --file plan.md --compare retire-early.md -f ~/.beans/ledger.db
 ```
 
-Roughly forty read-only runs, a few seconds. It returns:
+Roughly sixty read-only runs, about ten seconds. A line written as a schedule
+is varied in a temporary copy of the document: its amounts by 10% and 20%, its
+growth by half a point and one point, and the date work stops by five and ten
+years. The plan itself is never changed. It returns:
 
 - **`drivers`** — every swept assumption ranked by the span it produces. This
   is the ranking to lead the briefing with.
 - **`sign_flips`** — the value at which economic net worth crosses zero, found
-  by bisection. *"Your plan goes negative above 2.60% long-run inflation"* is
-  the most useful single sentence this analysis produces.
+  by bisection. *"Your plan goes negative if work stops before 2039"* is the
+  most useful single sentence this analysis produces. Amounts also carry a
+  `break_even` when the crossing is outside the swept range: *"income would
+  have to be 57% lower"*.
+- **`not_tested`** — what the sweeps say nothing about. **Always read it with
+  `sign_flips`**: an empty list of flips means nothing *that was tested* takes
+  the plan negative. Losing an earner changes three lines at once and is never
+  covered by a sweep.
 - **`inert`** — assumptions the config pins, so the global setting does
   nothing. A `stream` schedule carries its own growth and its own end date, so
-  sweeping `income_growth` on such a plan moves nothing. Saying so prevents a
-  false sense of robustness.
+  sweeping `income_growth` on such a plan moves nothing. The schedule's own
+  sweeps (`income_level`, `income_schedule_growth`, `retirement_date`) take
+  its place. Never brief an inert setting as a robust one.
 - **`monotonic`** plus a note when it is false. **The discount rate is not
   monotonic**: it discounts human capital *and* future consumption over
   different horizons, so raising it "to be conservative" can raise or lower the
@@ -177,6 +220,7 @@ ECONOMIC BALANCE SHEET — <as-of>
 Accounting net worth (from the books):   $X
 Economic net worth (model output):       $Y
 
+Basis:       <today's dollars | future dollars>, discount rate <r> (<source, date>)
 It rests on: <the 3-4 assumptions, with values>
 Backed by:   <N months of history projected M years forward — 1:R>
 
@@ -185,6 +229,7 @@ What moves it, most first:
   2. …
 
 Breaks even at: <sign-flip boundary, if one falls in a plausible range>
+Not tested: <each `not_tested` entry that matters to this household>
 Excluded (modelled as zero): <every Mode: none line, with its reason>
 
 Not licensed financial advice.
@@ -216,4 +261,5 @@ pension and an expected inheritance.
 - `references/sensitivity.md` — how to read the sweeps, why the discount rate
   is non-monotonic, and what to do about inert parameters.
 - `scripts/preflight.py`, `scripts/build_config.py`, `scripts/sensitivity.py` —
-  all take `--help`; covered by `tests/test_skill_scripts.py`.
+  all take `--help`. `scripts/plan_doc.py` changes one thing in a copy of a
+  plan for the sweeps. Covered by `tests/test_skill_scripts.py`.

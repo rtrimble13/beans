@@ -25,6 +25,12 @@ changes what "use the run-rate" means:
 > today's number will drift too. Do you want the current level, or something
 > closer to where it's heading?
 
+**Then settle the basis:** *Shall we do this in today's dollars?* Almost always
+yes. Set `settings.basis` to `real`, and from here on every amount is in today's
+dollars and every rate has inflation taken off. If the user insists on future
+dollars, set `nominal`, include inflation in every rate, and restate every
+amount that starts later in the dollars of that year.
+
 ---
 
 ## 1. Human capital — future income
@@ -45,8 +51,9 @@ segment at the retirement date says the same thing more honestly and makes the
 date visible — which matters, because it is usually the second-largest driver
 in the whole model. Prefer `stream` whenever the user has a date at all.
 
-**Growth:** ask for a *real* wage growth number, not a nominal one, and use the
-same basis for inflation. Mixing them is the most common modelling error here.
+**Growth:** on a real basis, ask how much faster than prices the pay will rise.
+A 3% raise with 2% inflation is 1%. Pay growing more than 2% a year above
+inflation for a whole career is unusual, and `build_config.py` asks about it.
 
 ---
 
@@ -69,6 +76,11 @@ a poor final answer. Say that.
 example it is $1.24m against $1.30m of human capital. Treat it with the same
 care as income.
 
+**Growth:** on a real basis this is `0%` unless this household's costs will
+outrun prices, as health or care costs may. That is a claim worth a reason: put
+it in `growth_reason`. Writing inflation here, against a real discount rate, is
+the mistake that makes a sound plan look insolvent.
+
 ---
 
 ## 3. Pension / benefits
@@ -78,13 +90,14 @@ and is it indexed?*
 
 | Answer | Mode | Shape |
 |---|---|---|
-| "$2,400/month from 2046, index-linked" | `stream` | one segment at the start date, growth = inflation |
+| "$2,400/month from 2046, index-linked" | `stream` | one segment at the start date; growth `0%` on a real basis, inflation on a nominal one |
 | "State pension, I don't know the amount" | `none` | and say it is excluded |
 | "A lump sum at 65" | `stream` | a `flows` table (Date/Amount), not a schedule |
 
 **Indexed or not is a real question.** An unindexed pension over a 40-year
-horizon loses most of its value; growth `0%` vs growth `2%` on this line is
-often worth six figures. Ask rather than assume.
+horizon loses most of its value, often six figures. On a real basis an
+unindexed pension has *negative* growth, minus the inflation you assume, and its
+starting amount is brought back to today's dollars. Ask rather than assume.
 
 ---
 
@@ -142,11 +155,17 @@ pension, and it is far easier to correct now than after the number exists.
 
 ## Settings
 
-Three that need a decision, not a default:
+Four that need a decision, not a default:
 
+- **`basis`** — `real` unless the user says otherwise. Every rate below, and
+  every growth rate on a line, follows it.
 - **`discount_rate`** — read `sensitivity.md` before advising on this one. It
-  discounts *both* sides, and the answer is not monotonic in it.
+  discounts *both* sides, and the answer is not monotonic in it. On a real
+  basis use a real yield, such as the 20-year TIPS yield. On a nominal basis use
+  a Treasury yield. Record where it came from and its date in
+  `discount_rate_source`.
 - **`live_years`** — a planning horizon, not a life expectancy. Longer is more
   conservative for consumption and less conservative for a pension.
-- **`inflation`** vs **`income_growth`** — keep both real or both nominal.
-  Inflation is usually the single largest driver in the whole model.
+- **`inflation`** and **`income_growth`** — these feed only lines on `auto`. On a
+  real basis `inflation` is `0%`, whatever inflation is expected to be. On a
+  nominal basis both include it, and so does the discount rate.

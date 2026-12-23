@@ -26,6 +26,7 @@ import os
 import sys
 import tempfile
 from datetime import date, datetime
+from decimal import Decimal
 
 import econ_io as eio
 
@@ -51,6 +52,18 @@ INT_SETTINGS = ("work_years", "live_years", "lookback_months")
 
 DEFAULTS = {"discount_rate": "3%", "income_growth": "0%", "inflation": "0%",
             "work_years": 25, "live_years": 40, "lookback_months": 12}
+
+# Every rate and amount in a plan is on one basis. `real`: today's dollars, and
+# rates that exclude inflation. `nominal`: the dollars of each future year.
+BASES = {
+    "real": "today's dollars; every rate excludes inflation",
+    "nominal": "future dollars; every rate includes inflation",
+}
+# Above these, a rate stated as real is more likely to be a nominal one. They
+# only prompt a question, so they are set to catch the usual mistake: a bond
+# yield or a pay rise quoted as people normally hear it.
+REAL_DISCOUNT_ABOVE = Decimal("0.04")
+REAL_PAY_GROWTH_ABOVE = Decimal("0.02")
 
 
 class InvalidAnswers(Exception):
@@ -84,6 +97,11 @@ def validate(answers: dict) -> dict:
 
     settings = dict(DEFAULTS)
     settings.update(answers.get("settings") or {})
+    stated = settings.get("basis")
+    basis = str(stated or "real").strip().lower()
+    if basis not in BASES:
+        raise InvalidAnswers(f"settings.basis={stated!r} (expected "
+                             f"{' or '.join(BASES)})")
     for key in REQUIRED_SETTINGS:
         if not settings.get(key):
             raise InvalidAnswers(f"settings.{key} is required")
@@ -126,7 +144,8 @@ def validate(answers: dict) -> dict:
                 f"lines.{kind}: mode 'auto' works only for "
                 f"{' and '.join(AUTO_KINDS)} — nothing in the ledger "
                 "estimates this line. Use scalar, stream, or none.")
-        entry = {"mode": mode, "note": _clean(spec.get("note", ""))}
+        entry = {"mode": mode, "note": _clean(spec.get("note", "")),
+                 "growth_reason": _clean(spec.get("growth_reason", ""))}
 
         if mode == "scalar":
             if spec.get("amount") is None:
@@ -186,7 +205,76 @@ def validate(answers: dict) -> dict:
                 ]
         resolved[kind] = entry
 
-    return {"as_of": as_of, "rates": rates, "ints": ints, "lines": resolved}
+    spec = {"as_of": as_of, "rates": rates, "ints": ints, "lines": resolved,
+            "basis": basis, "basis_stated": bool(stated),
+            "discount_rate_source": _clean(
+                settings.get("discount_rate_source") or ""),
+            "rate_reason": _clean(settings.get("rate_reason") or "")}
+    spec["warnings"] = basis_warnings(spec)
+    return spec
+
+
+def _growths(line: dict) -> list[Decimal]:
+    """The growth rates that act on money: a zero row grows nothing."""
+    if line["mode"] == "scalar":
+        return [line["growth"]]
+    return [row["growth"] for row in line.get("segments", [])
+            if eio.dec(row["amount"]) != 0]
+
+
+def basis_warnings(spec: dict) -> list[str]:
+    """Where the rates look as if they are on two bases.
+
+    Mixing them is the easiest way to get a wrong answer that looks right: a
+    real discount rate with spending that grows by inflation makes a sound plan
+    look insolvent. Growth above inflation can be a real belief, though, so
+    this asks for the reason and does not refuse. A `growth_reason` on the
+    line, or a `rate_reason` in the settings, is the answer; it is written into
+    the document.
+    """
+    out, lines, rates = [], spec["lines"], spec["rates"]
+    used = [kind for kind, line in lines.items() if line["mode"] == "auto"]
+    if not spec["basis_stated"]:
+        out.append("settings.basis was not given, so this plan is read as "
+                   "real: today's dollars, and rates that exclude inflation. "
+                   "Say which it is.")
+    if not spec["discount_rate_source"]:
+        out.append("settings.discount_rate_source is missing: name where the "
+                   "discount rate comes from, and its date.")
+
+    def ask(kind: str, growth: Decimal, why: str) -> None:
+        if not lines[kind]["growth_reason"]:
+            out.append(f"{kind} grows {eio.rate_str(growth)} a year {why} "
+                       f"Correct it, or give lines.{kind}.growth_reason.")
+
+    if spec["basis"] == "real":
+        above = "above inflation, because this plan is in today's dollars."
+        if (rates["discount_rate"] > REAL_DISCOUNT_ABOVE
+                and not spec["rate_reason"]):
+            out.append(
+                f"the discount rate is {eio.rate_str(rates['discount_rate'])}"
+                " and the plan is in today's dollars. Is that rate before "
+                "inflation is taken off? Correct it, or give "
+                "settings.rate_reason.")
+        for kind in ("consumption", "pension", "bequest", "other"):
+            growth = max(_growths(lines[kind]), default=Decimal(0))
+            if kind == "consumption" and kind in used:
+                growth = rates["inflation"]
+            if growth > 0:
+                ask(kind, growth, above)
+        growth = max(_growths(lines["income"]), default=Decimal(0))
+        if "income" in used:
+            growth = rates["income_growth"]
+        if growth > REAL_PAY_GROWTH_ABOVE:
+            ask("income", growth, above)
+    else:
+        growths = _growths(lines["consumption"])
+        if "consumption" in used:
+            growths = [rates["inflation"]]
+        if growths and min(growths) <= 0:
+            ask("consumption", min(growths), "and the plan is in future "
+                "dollars, so spending never keeps up with prices.")
+    return out
 
 
 def render(spec: dict) -> str:
@@ -203,6 +291,12 @@ def render(spec: dict) -> str:
         "     your ledger; only Financial Capital comes from the books.",
         f"     Re-run with:  beans economic bs --file <this file>  -->",
         "",
+        f"Basis: {spec['basis']} — {BASES[spec['basis']]}.",
+        "",
+        f"Discount rate: {eio.rate_str(rates['discount_rate'])}, "
+        f"{spec['discount_rate_source'] or 'source not given'}."
+        + (f" {spec['rate_reason']}" if spec["rate_reason"] else ""),
+        "",
         "## Settings",
         "",
         "| Field | Value |",
@@ -216,6 +310,9 @@ def render(spec: dict) -> str:
         f"| inflation | {eio.rate_str(rates['inflation'])} |",
         "",
     ]
+    if spec["warnings"]:
+        out += ["<!-- NOT ANSWERED when this was written:"]
+        out += [f"       {text}" for text in spec["warnings"]] + ["  -->", ""]
     if excluded:
         out += [
             "<!-- EXCLUDED LINES. Each of these is modelled as zero, which is",
@@ -230,6 +327,8 @@ def render(spec: dict) -> str:
         out += [f"## {heading}", ""]
         if line["note"]:
             out += [line["note"], ""]
+        if line["growth_reason"]:
+            out += [f"Growth: {line['growth_reason']}", ""]
         out += [f"Mode: {line['mode']}", ""]
 
         if line["mode"] == "scalar":
@@ -332,6 +431,10 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     if excluded:
         print(f"  modelled as zero: {', '.join(excluded)}", file=sys.stderr)
+    print(f"  basis: {spec['basis']} — {BASES[spec['basis']]}",
+          file=sys.stderr)
+    for text in spec["warnings"]:
+        print(f"  warning: {text}", file=sys.stderr)
     return 0
 
 

@@ -60,6 +60,7 @@ period_report = _load("period_report", REPORT_SCRIPTS)
 
 econ_io = _load("econ_io", ECONOMIC_SCRIPTS)
 build_config = _load("build_config", ECONOMIC_SCRIPTS)
+plan_doc = _load("plan_doc", ECONOMIC_SCRIPTS)
 sensitivity = _load("sensitivity", ECONOMIC_SCRIPTS)
 econ_preflight = _load("preflight", ECONOMIC_SCRIPTS)
 
@@ -1272,6 +1273,175 @@ def test_sensitivity_ranks_drivers_by_span_and_drops_inert_ones():
         "inflation", "work_years", "discount_rate"]
 
 
+# -- one basis: real or nominal, never both ----------------------------------
+
+def _basis_warnings(settings=None, **lines):
+    answers = {"settings": {"discount_rate": "2.5%", "basis": "real",
+                            "discount_rate_source": "20-year TIPS",
+                            **(settings or {})}, "lines": lines}
+    return build_config.validate(answers)["warnings"]
+
+
+def _monthly(growth, **extra):
+    return {"mode": "stream", "segments": [
+        {"from": "2026-12-01", "amount": "8500", "growth": growth},
+        {"from": "2046-12-01", "amount": "7500", "growth": growth}], **extra}
+
+
+def test_a_plan_on_one_basis_raises_no_warning():
+    assert _basis_warnings(consumption=_monthly("0%"),
+                           income=_monthly("1%")) == []
+    assert _basis_warnings({"basis": "nominal", "discount_rate": "4.55%"},
+                           consumption=_monthly("2%"),
+                           income=_monthly("3%")) == []
+
+
+def test_inflated_spending_in_a_real_plan_is_questioned():
+    """A real discount rate with spending inflated at 2% turned a plan worth
+    $1.48m into one $49k under water."""
+    (text,) = _basis_warnings(consumption=_monthly("2%"))
+    assert "consumption grows 2%" in text and "growth_reason" in text
+
+
+def test_a_stated_reason_answers_the_warning_and_is_kept():
+    line = _monthly("1%", growth_reason="Health costs outrun prices.")
+    assert _basis_warnings(consumption=line) == []
+    spec = build_config.validate({
+        "settings": {"discount_rate": "2.5%", "basis": "real"},
+        "lines": {"consumption": line}})
+    assert "Growth: Health costs outrun prices." in build_config.render(spec)
+
+
+def test_an_auto_line_is_checked_through_the_global_setting():
+    texts = _basis_warnings({"inflation": "3%", "income_growth": "4%"},
+                            consumption={"mode": "auto"},
+                            income={"mode": "auto"})
+    assert len(texts) == 2
+
+
+def test_an_unindexed_pension_and_a_stopped_income_are_not_questioned():
+    """Falling in real terms is the right way to write an unindexed pension,
+    and growth on a zero row grows nothing."""
+    assert _basis_warnings(
+        pension=_monthly("-2%"),
+        income={"mode": "stream", "segments": [
+            {"from": "2026-12-01", "amount": "6000", "growth": "1%"},
+            {"from": "2046-12-01", "amount": "0", "growth": "9%"}]}) == []
+
+
+def test_rates_that_look_nominal_in_a_real_plan_are_questioned():
+    (text,) = _basis_warnings({"discount_rate": "5.4%"})
+    assert "discount rate is 5.4%" in text
+    assert _basis_warnings({"discount_rate": "5.4%",
+                            "rate_reason": "The adviser's choice."}) == []
+    (text,) = _basis_warnings(income=_monthly("4%"))
+    assert "income grows 4%" in text
+
+
+def test_flat_spending_in_a_nominal_plan_is_questioned():
+    (text,) = _basis_warnings({"basis": "nominal", "discount_rate": "5%"},
+                              consumption=_monthly("0%"))
+    assert "never keeps up with prices" in text
+
+
+def test_the_basis_and_the_source_are_written_and_read_back():
+    spec = build_config.validate({"settings": {
+        "discount_rate": "2.5%", "basis": "real",
+        "discount_rate_source": "DFII20, 2026-11-30"}})
+    text = build_config.render(spec)
+    assert "DFII20, 2026-11-30" in text
+    assert plan_doc.Plan(text).basis == "real"
+
+
+def test_an_unstated_basis_is_assumed_out_loud_and_a_bad_one_refused():
+    warnings = build_config.validate(
+        {"settings": {"discount_rate": "3%"}})["warnings"]
+    assert any("basis was not given" in text for text in warnings)
+    with pytest.raises(build_config.InvalidAnswers, match="basis"):
+        build_config.validate(
+            {"settings": {"discount_rate": "3%", "basis": "constant"}})
+
+
+# -- varying a copy of the plan ----------------------------------------------
+
+SCHEDULES = {
+    "as_of": "2026-11-30",
+    "settings": {"discount_rate": "2.5%", "basis": "real", "work_years": 20,
+                 "live_years": 52},
+    "lines": {
+        "income": {"mode": "stream", "segments": [
+            {"from": "2026-12-01", "amount": "12500", "growth": "1%"},
+            {"from": "2046-12-01", "amount": "0"}]},
+        "consumption": {"mode": "stream", "segments": [
+            {"from": "2026-12-01", "amount": "8500"},
+            {"from": "2046-12-01", "amount": "7500"}]},
+        "pension": {"mode": "stream", "segments": [
+            {"from": "2048-12-01", "amount": "4500"}]},
+        "other": {"mode": "stream", "flows": [
+            {"date": "2031-09-01", "amount": "120000"}]}}}
+
+
+def _plan(answers=SCHEDULES):
+    return plan_doc.Plan(build_config.render(build_config.validate(answers)))
+
+
+def _rows(text, kind):
+    line = plan_doc.Plan(text).lines[kind]
+    return [row for _, row in line.rows]
+
+
+def test_plan_doc_reads_headings_the_way_beans_does():
+    from beans.economic import _HEADING_KINDS
+    assert list(plan_doc.HEADING_KINDS) == list(_HEADING_KINDS)
+
+
+def test_scaling_changes_one_line_and_nothing_else():
+    plan = _plan()
+    text = plan.scaled("income", Decimal("-0.2"))
+    assert [r[1] for r in _rows(text, "income")] == ["10000.00", "0.00"]
+    assert _rows(text, "consumption") == _rows(plan.text, "consumption")
+    assert _rows(plan.scaled("other", Decimal("0.1")), "other") == [
+        ["2031-09-01", "132000.00"]]
+
+
+def test_moving_retirement_takes_the_spending_change_with_it():
+    text = _plan().work_stops_moved(-5, date(2026, 11, 30))
+    assert [r[0] for r in _rows(text, "income")] == ["2026-12-01",
+                                                     "2041-12-01"]
+    assert [r[0] for r in _rows(text, "consumption")] == ["2026-12-01",
+                                                          "2041-12-01"]
+    assert _rows(text, "pension") == _rows(_plan().text, "pension")
+
+
+def test_moving_retirement_earlier_drops_the_steps_it_overtakes():
+    answers = json.loads(json.dumps(SCHEDULES))
+    answers["lines"]["income"]["segments"].insert(
+        1, {"from": "2043-01-01", "amount": "15000"})
+    text = _plan(answers).work_stops_moved(-5, date(2026, 11, 30))
+    assert [r[0] for r in _rows(text, "income")] == ["2026-12-01",
+                                                     "2041-12-01"]
+
+
+def test_a_move_the_plan_cannot_express_is_refused_with_a_reason():
+    with pytest.raises(plan_doc.CannotVary, match="as-of"):
+        _plan().work_stops_moved(-21, date(2026, 11, 30))
+    with pytest.raises(plan_doc.CannotVary, match="schedule starts"):
+        _plan().work_stops_moved(-20, date(2026, 11, 30))
+    answers = json.loads(json.dumps(SCHEDULES))
+    answers["lines"]["consumption"]["segments"].append(
+        {"from": "2049-01-01", "amount": "6000"})
+    with pytest.raises(plan_doc.CannotVary, match="2049-01-01"):
+        _plan(answers).work_stops_moved(5, date(2026, 11, 30))
+
+
+def test_a_plan_with_no_end_to_income_has_no_retirement_date():
+    answers = json.loads(json.dumps(SCHEDULES))
+    answers["lines"]["income"]["segments"].pop()
+    assert _plan(answers).work_stops() is None
+    assert _plan({"settings": {"discount_rate": "3%"},
+                  "lines": {"income": {"mode": "auto"}}}).work_stops() is None
+
+
 # -- beans-economic end to end against a real ledger -------------------------
 
 @pytest.fixture
@@ -1370,7 +1540,7 @@ def test_sensitivity_finds_the_sign_flip_and_ranks_the_drivers(
     data = json.loads(out.read_text())
 
     assert data["base"]["economic_net_worth"]
-    assert set(data["drivers"]) <= set(sensitivity.FLAGS)
+    assert set(data["drivers"]) <= set(sensitivity.PARAMETERS)
     # `sweeps` keeps request order; `drivers` is the ranking, so follow it.
     by_name = {s["parameter"]: econ_io.dec(s["span"]) for s in data["sweeps"]}
     spans = [by_name[name] for name in data["drivers"]]
@@ -1415,6 +1585,99 @@ def test_sensitivity_reports_inert_parameters_on_a_pinned_plan(
     assert "income_growth" in data["inert"]
     assert "work_years" in data["inert"]
     assert "inflation" not in data["inert"]
+
+
+def _sensitivity(economic_ledger, tmp_path, answers, *flags):
+    source, plan = tmp_path / "a.json", tmp_path / "plan.md"
+    source.write_text(json.dumps(answers))
+    assert build_config.main([str(source), "-o", str(plan),
+                              "-f", economic_ledger]) == 0
+    before, out = plan.read_text(), tmp_path / "sens.json"
+    assert sensitivity.main(["--file", str(plan), "-f", economic_ledger,
+                             "-o", str(out), *flags]) == 0
+    assert plan.read_text() == before        # only ever a copy is changed
+    return json.loads(out.read_text())
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_sensitivity_tests_a_plan_made_of_schedules(economic_ledger,
+                                                    tmp_path):
+    """The global settings are inert on such a plan. Its income, spending,
+    benefits and retirement date must still be tested, not passed over."""
+    data = _sensitivity(economic_ledger, tmp_path, SCHEDULES)
+    assert {"income_growth", "inflation", "work_years"} <= set(data["inert"])
+    assert {"income_level", "spending_level", "pension_level", "other_level",
+            "income_schedule_growth", "spending_schedule_growth",
+            "retirement_date"} <= set(data["drivers"])
+    assert "inheritance_level" not in data["drivers"]     # mode none
+    assert data["base"]["basis"] == "real"
+
+    sweeps = {s["parameter"]: s for s in data["sweeps"]}
+    base = data["base"]["economic_net_worth"]
+    for name in ("income_level", "retirement_date"):
+        middle = sweeps[name]["points"][2]
+        assert middle["economic_net_worth"] == base
+    assert sweeps["retirement_date"]["points"][1]["value"] == "2041-12-01"
+    assert sweeps["retirement_date"]["moves_with_it"] == ["spending"]
+    assert any("dates of" in gap["what"] for gap in data["not_tested"])
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_sensitivity_finds_where_a_schedule_breaks_the_plan(economic_ledger,
+                                                            tmp_path):
+    answers = json.loads(json.dumps(SCHEDULES))
+    answers["lines"]["income"]["segments"][0]["amount"] = "11000"
+    data = _sensitivity(economic_ledger, tmp_path, answers)
+    flip = data["sign_flips"]["income_level"]
+    assert flip["direction"] == "negative below"
+    # Put the boundary back into the plan: it should come out near zero.
+    change = Decimal(flip["boundary"].rstrip("%")) / 100
+    answers["lines"]["income"]["segments"][0]["amount"] = str(
+        (11000 * (1 + change)).quantize(Decimal("0.01")))
+    (tmp_path / "again").mkdir()
+    again = _sensitivity(economic_ledger, tmp_path / "again", answers,
+                         "--sweep", "income_level")
+    assert abs(Decimal(again["base"]["economic_net_worth"])) < 2500
+    assert data["sign_flips"]["spending_level"]["direction"] == \
+        "negative above"
+    assert data["sign_flips"]["retirement_date"]["direction"] == \
+        "negative to"
+    assert "income_level" not in str(data["not_tested"])
+    assert "left out by --sweep" in str(again["not_tested"])
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_sensitivity_scales_a_line_estimated_from_the_ledger(economic_ledger,
+                                                             tmp_path):
+    out = tmp_path / "sens.json"
+    assert sensitivity.main(["-f", economic_ledger, "-o", str(out), "--sweep",
+                             "income_level,retirement_date"]) == 0
+    data = json.loads(out.read_text())
+    (level,) = data["sweeps"]
+    assert level["points"][2]["economic_net_worth"] == \
+        data["base"]["economic_net_worth"]
+    assert level["inert"] is False
+    assert any(gap["what"] == "retirement_date" for gap in data["not_tested"])
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_a_length_of_work_fixed_on_the_line_is_reported_as_untested(
+        economic_ledger, tmp_path):
+    """A scalar line carries its own years, so work_years is inert and there
+    is no date to move either. Nothing tests it, and the output must say so."""
+    data = _sensitivity(economic_ledger, tmp_path, {
+        "settings": {"discount_rate": "3%", "basis": "real"},
+        "lines": {"income": {"mode": "scalar", "amount": "6000",
+                             "years": 20},
+                  "consumption": {"mode": "auto"}}},
+        "--sweep", "work_years,income_level")
+    assert data["inert"] == ["work_years"]
+    (gap,) = [g for g in data["not_tested"] if g["what"] == "retirement_date"]
+    assert "--compare" in gap["why"]
 
 
 @pytest.mark.skipif(shutil.which("beans") is None,
