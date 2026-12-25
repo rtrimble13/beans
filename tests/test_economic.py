@@ -8,9 +8,10 @@ from decimal import Decimal
 
 import pytest
 
-from beans import economic
+from beans import economic, loans
 from beans.economic import Component, EconomicInputs, Segment
 from beans.loans import payment_for, periodic_rate
+from beans.models import AccountType
 from beans.utils import BeansError, add_months
 from tests.conftest import post
 
@@ -195,6 +196,139 @@ def test_run_rate_lookback_ends_before_as_of(led):
                                False, False)
     assert early["consumption"] == 200000
     assert late["consumption"] == 500000
+
+
+# -- what `auto` counts ------------------------------------------------------
+
+
+@pytest.fixture
+def household(led):
+    """$6,000 of pay and $1,000 of dividends a month, with a loan paid
+    through `beans loan pay`, from January to June 2026."""
+    led.add_account("Liabilities:Car Loan", AccountType.LIABILITY)
+    loan_account = led.find_account("Liabilities:Car Loan")
+    post(led, date(2025, 12, 31), "Opening",
+         ("Assets:Checking", 1000000), ("Liabilities:Car Loan", -2000000),
+         ("Equity:Opening Balances", 1000000))
+    led.add_loan(loan_account, 2000000, Decimal("0.06"), 60,
+                 payment_for(2000000, periodic_rate(Decimal("0.06")), 60),
+                 date(2025, 12, 31))
+    for month in range(1, 7):
+        when = date(2026, month, 15)
+        post(led, when, "pay",
+             ("Assets:Checking", 600000), ("Income:Salary", -600000))
+        post(led, when, "dividends",
+             ("Assets:Checking", 100000), ("Income:Dividends", -100000))
+        post(led, when, "rent",
+             ("Expenses:Housing:Rent", 200000), ("Assets:Checking", -200000))
+        loans.pay(led, loan_account, led.find_account("Assets:Checking"),
+                  when)
+    return led
+
+
+def test_auto_values_pay_and_living_costs_only(household):
+    # The investments and the loan are on the balance sheet already, so what
+    # they pay and what they cost must not be valued a second time.
+    inputs = _auto_inputs(date(2026, 7, 1), 6)
+    data = economic.economic_balance_sheet(household, inputs)
+    assert data["monthly_income_basis"] == 600000
+    assert data["monthly_expense_basis"] == 200000
+    assert data["human_capital"] == economic.pv_annuity(
+        600000, Decimal("0.03"), 300)
+    assert data["future_consumption"] == economic.pv_annuity(
+        200000, Decimal("0.03"), 480)
+
+    split = data["run_rate_accounts"]
+    assert split["income"]["counted"] == [
+        {"account": "Income:Salary", "monthly": 600000}]
+    assert split["income"]["left_out"] == [
+        {"account": "Income:Dividends", "monthly": 100000,
+         "why": "investment income"}]
+    assert [row["account"] for row in split["consumption"]["counted"]] == [
+        "Expenses:Housing:Rent"]
+    (interest,) = split["consumption"]["left_out"]
+    assert interest["account"] == "Expenses:Interest"
+    assert interest["why"] == "interest on debt"
+    assert interest["monthly"] > 0
+
+
+def test_both_statements_print_what_auto_left_out(household):
+    data = economic.economic_balance_sheet(
+        household, _auto_inputs(date(2026, 7, 1), 6))
+    full = economic.render_economic_balance_sheet(data, 2, "$")
+    short = economic.render_economic_npv(data, 2, "$")
+    for text in (full, short):
+        left_out = text.split("Left out")[1]
+        assert "Income:Dividends" in left_out
+        assert "Expenses:Interest" in left_out
+    assert "Income:Salary" in full
+    assert "Income:Salary" not in short
+
+
+def test_a_line_with_its_own_amount_has_no_estimate_to_explain(household):
+    data = economic.economic_balance_sheet(
+        household, _scalar_inputs(as_of=date(2026, 7, 1)))
+    assert data["run_rate_accounts"] == {}
+    assert "Estimated" not in economic.render_economic_npv(data, 2, "$")
+
+
+@pytest.mark.parametrize("name, kind, why", [
+    ("Income:Salary", "income", None),
+    ("Income:Again Consulting", "income", None),
+    ("Income:Interest", "income", "investment income"),
+    ("Income:Brokerage:Qualified Dividends", "income", "investment income"),
+    ("Income:Investments:Funds", "income", "investment income"),
+    ("Income:Realized Gains", "income", "investment income"),
+    ("Income:Unrealized Gains", "income", "investment income"),
+    ("Income:FX Gains", "income", "investment income"),
+    ("Income:Market Moves", "income", "investment income"),   # configured
+    ("Expenses:Interest", "consumption", "interest on debt"),
+    ("Expenses:Housing:Mortgage Interest", "consumption", "interest on debt"),
+    ("Expenses:Interests and Hobbies", "consumption", None),
+    ("Expenses:Investment Advice", "consumption", None),
+])
+def test_accounts_left_out_by_default(name, kind, why):
+    assert economic._why_left_out(name, kind, {}, "Income:Market Moves") == why
+
+
+def test_choices_override_the_defaults(household):
+    inputs = _auto_inputs(date(2026, 7, 1), 6)
+    # A parent that is no account itself stands for everything under it, and
+    # the longer name wins over the shorter.
+    economic.choose_accounts(household, inputs, ["dividends"],
+                             ["expenses:housing"])
+    rates = economic._run_rates(household, inputs, False, False)
+    assert rates == {"income": 700000, "consumption": 0}
+    economic.choose_accounts(household, inputs, ["Expenses:Housing:Rent"], [])
+    rates = economic._run_rates(household, inputs, False, False)
+    assert rates == {"income": 700000, "consumption": 200000}
+
+
+def test_choices_must_be_flow_accounts_and_consistent(household):
+    inputs = _auto_inputs(date(2026, 7, 1), 6)
+    with pytest.raises(BeansError, match="asset account"):
+        economic.choose_accounts(household, inputs, [], ["Assets:Checking"])
+    with pytest.raises(BeansError, match="no account matches"):
+        economic.choose_accounts(household, inputs, [], ["Income:Lottery"])
+    with pytest.raises(BeansError, match="both included and excluded"):
+        economic.choose_accounts(household, inputs, ["Income:Salary"],
+                                 ["salary"])
+
+
+def test_config_chooses_accounts(household):
+    text = ("## Settings\n| discount_rate | 3% |\n| as_of | 2026-07-01 |\n"
+            "| lookback_months | 6 |\n"
+            "| include | Income:Dividends, Expenses:Interest |\n"
+            "| exclude | `Income:Salary` |\n\n"
+            "## Human capital — income\nMode: auto\n")
+    inputs = economic.parse_config(text, household)
+    assert inputs.account_choices == {
+        "Income:Dividends": True, "Expenses:Interest": True,
+        "Income:Salary": False}
+    data = economic.economic_balance_sheet(household, inputs)
+    assert data["monthly_income_basis"] == 100000
+    assert data["run_rate_accounts"]["income"]["left_out"][0]["why"] == \
+        "excluded by you"
 
 
 # -- markdown config document ------------------------------------------------

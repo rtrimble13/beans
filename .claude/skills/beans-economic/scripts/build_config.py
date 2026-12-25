@@ -49,6 +49,8 @@ REQUIRED_SETTINGS = ("discount_rate",)
 RATE_SETTINGS = {"discount_rate": False, "income_growth": True,
                  "inflation": True}
 INT_SETTINGS = ("work_years", "live_years", "lookback_months")
+# Accounts an `auto` line leaves out, or counts although beans would not.
+ACCOUNT_SETTINGS = ("exclude", "include")
 
 DEFAULTS = {"discount_rate": "3%", "income_growth": "0%", "inflation": "0%",
             "work_years": 25, "live_years": 40, "lookback_months": 12}
@@ -118,6 +120,19 @@ def validate(answers: dict) -> dict:
                                  "whole number")
         if ints[key] < 1:
             raise InvalidAnswers(f"settings.{key} must be at least 1")
+
+    accounts = {}
+    for key in ACCOUNT_SETTINGS:
+        names = settings.get(key) or []
+        if not isinstance(names, list):
+            raise InvalidAnswers(f"settings.{key} must be a list of account "
+                                 "names")
+        accounts[key] = [str(name).strip() for name in names]
+        for name in accounts[key]:
+            if not name or "," in name or "|" in name:
+                raise InvalidAnswers(
+                    f"settings.{key}: {name!r} cannot be written in the "
+                    "document (no blanks, commas or pipes)")
 
     as_of = (_date(answers["as_of"], "as_of") if answers.get("as_of")
              else date.today())
@@ -206,6 +221,7 @@ def validate(answers: dict) -> dict:
         resolved[kind] = entry
 
     spec = {"as_of": as_of, "rates": rates, "ints": ints, "lines": resolved,
+            "accounts": accounts,
             "basis": basis, "basis_stated": bool(stated),
             "discount_rate_source": _clean(
                 settings.get("discount_rate_source") or ""),
@@ -308,6 +324,8 @@ def render(spec: dict) -> str:
         f"| live_years | {ints['live_years']} |",
         f"| income_growth | {eio.rate_str(rates['income_growth'])} |",
         f"| inflation | {eio.rate_str(rates['inflation'])} |",
+        *(f"| {key} | {', '.join(names)} |"
+          for key, names in spec["accounts"].items() if names),
         "",
     ]
     if spec["warnings"]:
@@ -414,8 +432,10 @@ def main(argv: list[str] | None = None) -> int:
             result = validate_against_beans(text, beans=args.beans,
                                             ledger=args.ledger)
         except eio.BeansCommandError as exc:
-            print("error: the document this produced does not parse — that is "
-                  "a bug in the skill, not in your answers.", file=sys.stderr)
+            print("error: beans refused the document this produced. Unless "
+                  "it names an account in settings.exclude or include, that "
+                  "is a bug in the skill, not in your answers.",
+                  file=sys.stderr)
             print(f"  {exc.stderr}", file=sys.stderr)
             return 1
 
@@ -429,6 +449,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  economic net worth: {result['economic_net_worth']} "
               f"(accounting: {result['accounting_net_worth']})",
               file=sys.stderr)
+        for split in result.get("run_rate_accounts", {}).values():
+            for row in split["left_out"]:
+                print(f"  left out of auto: {row['account']}, "
+                      f"{row['monthly']} a month ({row['why']})",
+                      file=sys.stderr)
     if excluded:
         print(f"  modelled as zero: {', '.join(excluded)}", file=sys.stderr)
     print(f"  basis: {spec['basis']} — {BASES[spec['basis']]}",

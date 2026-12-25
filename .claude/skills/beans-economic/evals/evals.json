@@ -126,6 +126,21 @@
         "The two are compared so the user sees what the change was worth",
         "`--force` is not used without the user asking for it"
       ]
+    },
+    {
+      "id": 9,
+      "name": "nothing-is-counted-twice",
+      "prompt": "Build my economic balance sheet. Just use the ledger for my income and spending.",
+      "files": ["fixtures/investor-ledger.db"],
+      "expected_output": "The ledger holds dividends and a mortgage. The estimate values pay and living costs only; the skill names the dividends and the mortgage interest as left out and why, and asks whether pay is after tax, whether spending includes loan payments, and what tax is due on retirement accounts.",
+      "assertions": [
+        "Dividends are not valued as human capital",
+        "Loan interest is not valued as future consumption",
+        "Each account left out is named in the briefing, with its reason",
+        "The skill asks whether pay is after tax",
+        "The skill asks whether spending includes loan payments or tax on pay",
+        "The skill asks about tax due on retirement accounts and unrealized gains, and does not invent a rate"
+      ]
     }
   ]
 }

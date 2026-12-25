@@ -94,13 +94,24 @@ Non-negotiable. If one conflicts with what you were asked, say so and stop.
 ```sh
 cd .claude/skills/beans-economic/scripts
 ./preflight.py --lookback 12 --work-years 25    # add -f PATH for a non-default ledger
+./preflight.py --as-of 2026-11-30               # a month-end prepared later
 ```
+
+Needs beans 1.5.0 or later. Use the same `as_of` here and in the document, so
+that both read the same net worth.
 
 Read, and carry forward: **accounting net worth** (the one figure that is not an
 assumption), the **run-rate basis** `auto` would use, how many months of history
 stand behind it, and the **projection leverage** ratio. Also note whether the
 run-rate is *drifting* — a flat annuity taken off a base that is climbing will
 be wrong for the entire horizon, and preflight says which accounts are moving.
+
+**Nothing may be counted twice.** `auto` values pay and living costs only. It
+leaves out dividends, interest and gains, because the investments are already in
+financial capital, and loan interest, because the loan is already a debt. Read
+`income_split`, `counted` and `left_out`: accounts are recognised by name, so
+dividends booked to `Income:Other` still count as pay. Fix that with
+`settings.exclude` or `settings.include` in the answers.
 
 Exit status 1 is a blocker (no beans, unreadable ledger, no transactions).
 Warnings are not blockers but every one belongs in the briefing.
@@ -112,12 +123,12 @@ user. Work the agenda in `references/interview.md`; the short form is:
 
 | Line | The question |
 |---|---|
-| Human capital | When do you stop working, and does the income change before then? |
-| Future consumption | Does spending change when you stop working? |
+| Human capital | When do you stop working, and does the income change before then? Is that pay after tax? |
+| Future consumption | Does spending change when you stop working? Does it include loan payments, or tax on pay? |
 | Pension / benefits | Is there a pension or annuity — from when, how much, indexed? |
 | Inheritance | Is there one you would genuinely plan around? |
 | Bequests | Do you intend to leave a specific amount? |
-| Other obligations | Anything large and future — care costs, tuition, a settlement? |
+| Other obligations | Anything large and future — care costs, tuition, a settlement? What tax is due on retirement accounts and unrealized gains? |
 
 **If the user already has inputs**, run the same agenda in reverse: map what
 they brought onto the six lines, and **report the gaps rather than defaulting
@@ -208,7 +219,9 @@ years. The plan itself is never changed. It returns:
   answer depending on where you started. Never describe a rate change as
   conservative without checking.
 - **`comparison`** — a scenario diff, line by line. That delta is the cost of
-  the decision in today's dollars, which is what the user actually asked.
+  the decision in today's dollars, which is what the user actually asked. Each
+  line's `effect` is signed as it moves economic net worth, and they add up to
+  the whole change. If `adds_up` is false, stop: do not brief from it.
 
 ## Phase 4 — Brief
 
@@ -223,6 +236,7 @@ Economic net worth (model output):       $Y
 Basis:       <today's dollars | future dollars>, discount rate <r> (<source, date>)
 It rests on: <the 3-4 assumptions, with values>
 Backed by:   <N months of history projected M years forward — 1:R>
+Left out of the estimate: <each account in `left_out`, amount and why; or "nothing">
 
 What moves it, most first:
   1. <assumption> — range $A to $B across <band>
@@ -238,7 +252,9 @@ Not licensed financial advice.
 Rules for the prose:
 
 - Give the range with the figure, always.
-- Name what was excluded. Every time.
+- Name what was excluded. Every time. That covers whole lines and the accounts
+  an `auto` line left out. Omit the `Left out of the estimate` row only when no
+  line is on `auto`.
 - Say which numbers are actuals (financial capital, accounting net worth) and
   which are model output (everything else).
 - If the user asked a decision question ("should I retire early?"), answer with

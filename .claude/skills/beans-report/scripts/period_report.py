@@ -897,6 +897,10 @@ def _render_economic(data: dict, d: int) -> str:
         ["Monthly income basis", fmt(econ.get("monthly_income_basis"), d)],
         ["Monthly spending basis", fmt(econ.get("monthly_expense_basis"), d)],
     ]
+    # beans 1.5 and later say what an estimated line leaves out, and why.
+    for split in econ.get("run_rate_accounts", {}).values():
+        assumptions += [[f"Left out: {row['account']} ({row['why']})",
+                         fmt(row["monthly"], d)] for row in split["left_out"]]
     return (table(["Line", "Amount"], rows) + "\n\n*Assumptions*\n\n"
             + table(["Assumption", "Value"], assumptions, "lr"))
 

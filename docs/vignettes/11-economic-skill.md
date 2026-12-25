@@ -38,7 +38,13 @@ Financial capital (net)      63,142.00
 - Future consumption       -878,948.86
 --------------------------------------
 Economic net worth (NPV)   $512,714.80
+
+Estimated from the ledger (monthly)
+Income    6,300.00
+Spending  3,146.50
 ```
+
+(To reproduce these figures later than September 2026, add `--as-of 2026-09-04`.)
 
 Half a million dollars ahead. Now watch what happens when you change one
 assumption — and *only* an assumption, the ledger is untouched:
@@ -62,19 +68,22 @@ out what it rests on.
 
 ```sh
 cd ~/.claude/skills/beans-economic/scripts
-./preflight.py --lookback 12 --work-years 25
+./preflight.py --as-of 2026-09-04 --lookback 12 --work-years 25
 ```
 
 ```text
+as_of               : 2026-09-04
 accounting_net_worth: 63142.00
 auto_basis          : monthly_income 6300.00, monthly_expense 3146.50 (12 months)
+income_split        : from work 6300.00, from investments 0.00
+left_out            : nothing
 history             : 2025-08-01 .. 2026-09-01, 13 months, 91 transactions
 projection_leverage : 13 months of history, 300 months projected — 1:23
 warn: the run-rate is not flat — Expenses:Food:Groceries, Expenses:Insurance,
       Expenses:Entertainment moved more than 15% across the window.
 ```
 
-Two things worth pausing on.
+Three things worth pausing on.
 
 **`accounting_net_worth: 63,142.00` is the only figure on the statement that is
 not an assumption.** Everything else — human capital, future consumption, the
@@ -86,6 +95,11 @@ time the human-capital figure gets quoted. And the run-rate is drifting, which
 means a flat annuity off today's number will be wrong for the entire horizon —
 in a known direction.
 
+**`left_out` is empty here, because this household has no dividends and no
+loan.** With either, the estimate would leave them out and name them: the
+investments and the debt are already on the balance sheet, and counting what
+they pay or cost would count them twice.
+
 ## 3. The interview
 
 Six lines. Two the ledger can estimate. Four it cannot know anything about at
@@ -95,11 +109,12 @@ all — no amount of bookkeeping reveals whether you have a pension.
 build my economic balance sheet
 ```
 
-The conversation covers, one at a time: when you stop working and whether
-income changes before then; whether spending changes when you stop; a pension
+The conversation covers, one at a time: when you stop working, whether income
+changes before then, and whether the figure is after tax; whether spending
+changes when you stop, and whether it includes loan payments; a pension
 (from when, how much, indexed?); an inheritance you would genuinely plan
 around; a bequest you intend to leave; and anything else large and future —
-care costs, tuition, a settlement.
+care costs, tuition, a settlement, the tax due on retirement accounts.
 
 The last one is worth asking about precisely because
 `beans economic create-template` has **no section for it**; the skill writes
@@ -258,12 +273,19 @@ was: $527,411. Suppose the pension can start at the same time. That is a second
 document, then a diff:
 
 ```text
+                              base          other          delta         effect
 economic_net_worth      784,321.46 ->   612,837.25   -171,484.21
-human_capital         1,299,342.20 -> 1,020,007.54   -279,334.66
-future_consumption      816,430.96 ->   794,006.61    -22,424.35
-other_benefits          238,268.22 ->   323,694.32    +85,426.10
-financial_capital        65,042.00 ->    65,042.00         +0.00
+human_capital         1,299,342.20 -> 1,020,007.54   -279,334.66    -279,334.66
+future_consumption      816,430.96 ->   794,006.61    -22,424.35     +22,424.35
+other_benefits          238,268.22 ->   323,694.32    +85,426.10     +85,426.10
+other_obligations             0.00 ->         0.00         +0.00          +0.00
+financial_capital        65,042.00 ->    65,042.00         +0.00          +0.00
+financial_liabilities     1,900.00 ->     1,900.00         +0.00          +0.00
+adds_up: true
 ```
+
+`effect` is what each line does to economic net worth: spending less raises it.
+The effects add up to the whole change, and the script says so if they do not.
 
 Five years costs **$171,484** in today's dollars — and the decomposition is the
 interesting part: $279,335 of forgone earnings, offset by $85,426 of pension

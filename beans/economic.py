@@ -38,9 +38,10 @@ from decimal import Decimal
 
 import re
 
-from beans import forecast
+from beans import forecast, invest
 from beans.ledger import Ledger
 from beans.loans import _round_minor, periodic_rate
+from beans.models import AccountType
 from beans.render import Table, bold, green, money, red
 from beans.utils import (
     BeansError,
@@ -73,6 +74,18 @@ COMPONENT_MODES = ("auto", "scalar", "stream", "none")
 # Only these kinds can be estimated from the ledger, so `auto` is valid only
 # for them; the rest have nothing in the books to project from.
 _RUN_RATE_KINDS = ("income", "consumption")
+
+# The accounts an `auto` estimate leaves out, because the balance sheet
+# already holds what they come from. An investment is an asset at its full
+# value, so its dividends, interest and gains are not human capital as well. A
+# loan is a liability at its full balance, so the interest on it is not future
+# consumption as well. Matched on whole words anywhere in the account name.
+_INVESTMENT_INCOME = re.compile(
+    r"(?<![a-z])(dividends?|interest|gains?|investments?)(?![a-z])", re.I)
+_DEBT_INTEREST = re.compile(r"(?<![a-z])interest(?![a-z])", re.I)
+LEFT_OUT_INVESTMENT = "investment income"
+LEFT_OUT_INTEREST = "interest on debt"
+LEFT_OUT_BY_CHOICE = "excluded by you"
 
 
 # -- input model (transient; never persisted to the ledger) ------------------
@@ -119,6 +132,9 @@ class EconomicInputs:
     income_growth: Decimal = Decimal(0)
     inflation: Decimal = Decimal(0)
     components: dict[str, Component] = field(default_factory=dict)
+    # Account name (or the parent of several) -> whether `auto` counts it.
+    # Overrides the defaults above; the longest matching name wins.
+    account_choices: dict[str, bool] = field(default_factory=dict)
 
 
 # -- present-value core ------------------------------------------------------
@@ -219,10 +235,64 @@ def _months_between(as_of: date, when: date) -> int:
 # -- the economic balance sheet ----------------------------------------------
 
 
-def _run_rates(led: Ledger, inputs: EconomicInputs, use_budget: bool,
-               use_recurring: bool) -> dict[str, int]:
-    """Monthly income and consumption run-rates (minor units), reusing the
-    forecast engine's one-month average projection.
+def _resolve_choice(led: Ledger, name: str) -> str:
+    """The income or expense account `name` refers to, or the parent of
+    several: `Income:Investments` covers `Income:Investments:Funds` whether
+    or not the parent is an account itself."""
+    query = name.strip().rstrip(":").lower()
+    for account in led.accounts(include_closed=True):
+        if account.type not in (AccountType.INCOME, AccountType.EXPENSE):
+            continue
+        if (account.name.lower() + ":").startswith(query + ":"):
+            return account.name[:len(query)]
+    account = led.find_account(name)
+    if account.type not in (AccountType.INCOME, AccountType.EXPENSE):
+        raise BeansError(
+            f"{account.name} is an {account.type.value} account: only income "
+            "and expense accounts can be included in an estimate or excluded "
+            "from it")
+    return account.name
+
+
+def choose_accounts(led: Ledger, inputs: EconomicInputs,
+                    include: list[str], exclude: list[str]) -> None:
+    """Record which accounts `auto` counts or leaves out, over the defaults
+    and over any earlier choice about the same account."""
+    chosen: dict[str, bool] = {}
+    for names, counted in ((include, True), (exclude, False)):
+        for name in names:
+            account = _resolve_choice(led, name)
+            if chosen.setdefault(account, counted) is not counted:
+                raise BeansError(
+                    f"{account} is both included and excluded")
+    for account, counted in chosen.items():
+        for earlier in [key for key in inputs.account_choices
+                        if key.lower() == account.lower()]:
+            del inputs.account_choices[earlier]
+        inputs.account_choices[account] = counted
+
+
+def _why_left_out(name: str, kind: str, choices: dict[str, bool],
+                  unrealized: str) -> str | None:
+    """Why `auto` leaves an account out, or None when it counts it."""
+    lowered = name.lower()
+    covering = [key for key in choices
+                if (lowered + ":").startswith(key.lower() + ":")]
+    if covering:
+        return None if choices[max(covering, key=len)] else LEFT_OUT_BY_CHOICE
+    if kind == "income":
+        if lowered == unrealized.lower() or _INVESTMENT_INCOME.search(name):
+            return LEFT_OUT_INVESTMENT
+    elif _DEBT_INTEREST.search(name):
+        return LEFT_OUT_INTEREST
+    return None
+
+
+def _run_rate_accounts(led: Ledger, inputs: EconomicInputs, use_budget: bool,
+                       use_recurring: bool) -> dict[str, dict]:
+    """The accounts behind each monthly run-rate (minor units), and the ones
+    left out of it, reusing the forecast engine's one-month average
+    projection.
 
     The projection starts at `as_of`, not today, so a back-dated balance
     sheet is valued only on history it could have known: the lookback
@@ -231,8 +301,32 @@ def _run_rates(led: Ledger, inputs: EconomicInputs, use_budget: bool,
                              lookback=inputs.lookback, use_budget=use_budget,
                              use_recurring=use_recurring,
                              base_date=inputs.as_of)
-    row = data["months"][0]
-    return {"income": row["income"], "consumption": row["expenses"]}
+    unrealized = invest.unrealized_account_name(led)
+    out: dict[str, dict] = {kind: {"counted": [], "left_out": []}
+                            for kind in _RUN_RATE_KINDS}
+    for row in data["accounts"]:
+        kind = "income" if row["type"] == AccountType.INCOME.value \
+            else "consumption"
+        entry = {"account": row["account"], "monthly": row["total"]}
+        why = _why_left_out(row["account"], kind, inputs.account_choices,
+                            unrealized)
+        if why is None:
+            out[kind]["counted"].append(entry)
+        else:
+            out[kind]["left_out"].append({**entry, "why": why})
+    return out
+
+
+def _totals(accounts: dict[str, dict]) -> dict[str, int]:
+    return {kind: sum(row["monthly"] for row in split["counted"])
+            for kind, split in accounts.items()}
+
+
+def _run_rates(led: Ledger, inputs: EconomicInputs, use_budget: bool,
+               use_recurring: bool) -> dict[str, int]:
+    """Monthly income and consumption run-rates (minor units), over the
+    accounts `auto` counts."""
+    return _totals(_run_rate_accounts(led, inputs, use_budget, use_recurring))
 
 
 def _component_pv(inputs: EconomicInputs, comp: Component,
@@ -278,9 +372,12 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
     financial_liabilities = pos["liabilities"]
     accounting_net_worth = pos["net_worth"]
 
-    need_auto = any(c.mode == "auto" for c in inputs.components.values())
-    run_rates = (_run_rates(led, inputs, use_budget, use_recurring)
-                 if need_auto else {})
+    estimated = [kind for kind in _RUN_RATE_KINDS
+                 if kind in inputs.components
+                 and inputs.components[kind].mode == "auto"]
+    accounts = (_run_rate_accounts(led, inputs, use_budget, use_recurring)
+                if estimated else {})
+    run_rates = _totals(accounts)
 
     pv = {kind: (_component_pv(inputs, inputs.components[kind], run_rates)
                  if kind in inputs.components else 0)
@@ -326,6 +423,9 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
         "monthly_expense_basis": _monthly_basis(
             inputs.components.get("consumption"),
             run_rates.get("consumption", 0)),
+        # What each `auto` line was estimated from, and what was left out of
+        # it. A line with an amount of its own has no entry.
+        "run_rate_accounts": {kind: accounts[kind] for kind in estimated},
         "assets": assets,
         "liabilities": liabilities,
         "financial_capital": financial_capital,
@@ -367,6 +467,32 @@ def _net_worth_cell(value: int, decimals: int, symbol: str) -> str:
     return green(text) if value >= 0 else red(text)
 
 
+def _estimate_lines(data: dict, decimals: int, every: bool) -> list[str]:
+    """What the `auto` lines counted and left out. `every` lists each account
+    counted; the accounts left out are always listed."""
+    estimated = data["run_rate_accounts"]
+    if not estimated:
+        return []
+    table = Table(align="lrl")
+    for kind, title in (("income", "Income"), ("consumption", "Spending")):
+        if kind not in estimated:
+            continue
+        counted = estimated[kind]["counted"]
+        table.add(title, money(sum(r["monthly"] for r in counted), decimals),
+                  "")
+        for row in counted if every else []:
+            table.add("  " + row["account"], money(row["monthly"], decimals),
+                      "")
+    left_out = [row for split in estimated.values()
+                for row in split["left_out"]]
+    if left_out:
+        table.add("Left out", "", "")
+        for row in left_out:
+            table.add("  " + row["account"], money(row["monthly"], decimals),
+                      row["why"])
+    return ["", bold("Estimated from the ledger (monthly)"), table.render()]
+
+
 def render_economic_balance_sheet(data: dict, decimals: int,
                                   symbol: str) -> str:
     lines = [bold("ECONOMIC BALANCE SHEET"),
@@ -391,6 +517,7 @@ def render_economic_balance_sheet(data: dict, decimals: int,
     table.add("Accounting Net Worth",
               money(data["accounting_net_worth"], decimals, symbol))
     lines.append(table.render())
+    lines += _estimate_lines(data, decimals, every=True)
     return "\n".join(lines)
 
 
@@ -415,6 +542,7 @@ def render_economic_npv(data: dict, decimals: int, symbol: str) -> str:
     table.add(bold("Economic net worth (NPV)"),
               _net_worth_cell(data["economic_net_worth"], decimals, symbol))
     lines.append(table.render())
+    lines += _estimate_lines(data, decimals, every=False)
     return "\n".join(lines)
 
 
@@ -444,7 +572,8 @@ _HEADING_KINDS = [
 ]
 
 _SETTING_KEYS = {"as_of", "discount_rate", "lookback_months", "work_years",
-                 "live_years", "income_growth", "inflation"}
+                 "live_years", "income_growth", "inflation", "exclude",
+                 "include"}
 
 
 def write_template(led: Ledger, as_of: date | None = None,
@@ -469,6 +598,10 @@ def write_template(led: Ledger, as_of: date | None = None,
 
 <!-- Edit the values below, then run:  beans economic bs --file <this file>
      `Mode: auto` lets beans estimate the line from your ledger run-rate.
+     It leaves out investment income and interest on debt, because the
+     investments and the debts are already on the balance sheet. To change
+     that, add `exclude` or `include` to Settings, with account names
+     separated by commas.
      `Mode: scalar` uses the single Amount/Growth/Years row.
      `Mode: stream` uses the dated rows (a value prevails until the next date).
      `Mode: none` excludes the line. Keep several files for scenarios. -->
@@ -739,4 +872,12 @@ def parse_config(text: str, led: Ledger) -> EconomicInputs:
                     f"unknown economic component section: {heading!r}")
             continue
         components[kind] = _parse_component(kind, heading, body, led.decimals)
-    return _build_inputs(settings, components)
+    inputs = _build_inputs(settings, components)
+    choose_accounts(led, inputs, _names(settings.get("include", "")),
+                    _names(settings.get("exclude", "")))
+    return inputs
+
+
+def _names(text: str) -> list[str]:
+    return [name for name in (part.strip(" `") for part in text.split(","))
+            if name]
