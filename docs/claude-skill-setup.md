@@ -322,6 +322,20 @@ What Claude will do, in order:
    date are tested even when you gave them as dated schedules.
 5. **Brief** — the figure, its assumptions, the range, and every excluded line.
 
+Ask for more when you need it:
+
+- **Standard scenarios** — the same eight for every household, from one answers
+  file: lower income, an early stop, higher spending, the loss of each earner,
+  lower benefits, a longer life, and a lower and higher discount rate. One that
+  needs a fact you have not given is listed as not run.
+- **Next year's update** — last year's plan carried to the new date with the same
+  end date, and the change split into time and balances, the market's rate, and
+  what you changed.
+- **A written report** — a Markdown file in a fixed order, with every figure taken
+  from the tools' output.
+- **A check against portable** — ledger balances compared with the output of
+  `pt holdings --format json`. It lists differences and posts nothing.
+
 ### What `beans-economic` will not do
 
 - **Never state a figure without its assumptions in the same breath.** On one
@@ -389,6 +403,8 @@ have Claude reading around your Windows profile.
 | `beans-economic` refuses a rate like `0.03` | Deliberate. `beans` would read it as 0.03%, not 3%. Write `3%`. |
 | Two economic figures differ and nothing changed | `beans economic bs` with no config and `beans economic create-template` use different growth/inflation defaults (0%/0% vs 1%/2%). Preflight reports both; set them explicitly. |
 | `beans-economic` says a parameter is "inert" | Your config pins that line — a `stream` schedule carries its own growth and end date, so the global setting no longer feeds it. The schedule itself is tested instead: see `income_level`, `income_schedule_growth` and `retirement_date` in the same output. |
+| `beans-economic` lists a scenario as "not run" | It needs a fact only you have, such as what a survivor would spend. The table says which. Give it, or leave it: nothing is filled in for you. |
+| `beans-economic` will not write over a file | Deliberate. Use a new name, or move the old file yourself. A rerun that would write the same thing is allowed. |
 | `beans-economic` warns that a line "grows above inflation" | Your plan is in today's dollars, so its rates exclude inflation. Set the growth to `0%`, or give the reason it outruns prices. |
 | `beans: command not found` in Claude's output | `beans` is not on the PATH Claude Code inherits. Check `command -v beans` in the *same shell* you launch `claude` from; if you use a virtualenv, activate it before launching. |
 | Claude is importing into the wrong ledger | The skill reports which ledger it resolved during preflight. Set `BEANS_LEDGER`, or tell Claude the path — it passes `beans -f PATH`. |
@@ -419,6 +435,10 @@ SKILL=~/.claude/skills/beans-economic
 python3 $SKILL/scripts/preflight.py                    # what is known vs assumed
 python3 $SKILL/scripts/build_config.py answers.json -o plan.md
 python3 $SKILL/scripts/sensitivity.py --file plan.md   # what it depends on
+python3 $SKILL/scripts/scenarios.py answers.json -o ebs/ebs-2026-11-30
+python3 $SKILL/scripts/roll_forward.py roll last.md --to 2027-11-30 -o rolled.md
+python3 $SKILL/scripts/check_holdings.py holdings.json --map accounts.json --as-of 2026-11-30
+python3 $SKILL/scripts/ebs_report.py --help
 ```
 
 All of them take `--help`. `preflight.py` is the useful one to run first: it
@@ -461,19 +481,25 @@ tells you whether your ledger can support a trend read at all.
 ├── references/
 │   ├── interview.md                the six lines, and what to ask for each
 │   ├── config-format.md            the answers schema and document format
-│   └── sensitivity.md              reading the sweeps; the non-monotonic rate
+│   ├── sensitivity.md              reading the sweeps; the non-monotonic rate
+│   ├── scenarios.md                the standard scenarios; carrying a plan forward
+│   └── report.md                   the written report; the check against portable
 └── scripts/
     ├── econ_io.py                  read-only whitelist, the ambiguous-rate guard
     ├── preflight.py                what is known before anything is assumed
     ├── build_config.py             answers -> a validated config document, on one basis
     ├── plan_doc.py                 change one thing in a copy of a plan
-    └── sensitivity.py              sweeps, sign-flip boundary, scenario diff
+    ├── sensitivity.py              sweeps, sign-flip boundary, scenario diff
+    ├── scenarios.py                the base case and every standard scenario
+    ├── roll_forward.py             last year's plan at a new date, and the change
+    ├── check_holdings.py           ledger balances against portable's holdings
+    └── ebs_report.py               the result as a Markdown report
 ```
 
 Everything is plain text. Read a `SKILL.md` if you want to know exactly what
 Claude has been told to do — and edit it if you want different behaviour. The
 scripts are covered by the project's test suite
-(`tests/test_skill_scripts.py`), including the arithmetic behind every trend
+(`tests/test_skill_scripts.py`, `tests/test_economic_procedures.py`), including the arithmetic behind every trend
 classification and the read-only whitelist that keeps `beans-report` from
 writing.
 

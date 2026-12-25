@@ -612,7 +612,8 @@ Human capital and future consumption are estimated from your recent income/expen
 run-rate, projected over the horizons and discounted — or specified precisely in
 a markdown config document, where each input can be a flat amount or a dated
 cashflow stream (e.g. a salary that stops at retirement, a pension that starts
-later, a one-off inheritance). The estimate leaves out dividends, interest, gains
+later, a one-off inheritance), with a schedule for each person and a discount
+rate of its own where a line needs one. The estimate leaves out dividends, interest, gains
 and loan interest, because the investments and the debts are already on the
 balance sheet, and lists what it left out. The forward-looking inputs are assumptions and are
 never posted to your ledger, so the result always reconciles with the accounting
@@ -932,10 +933,15 @@ what would retiring five years earlier cost me?
 how much could my income fall before the plan fails?
 ```
 
-It needs beans 1.5.0 or later. It reports which assumption moves the answer most, the value at which economic
+It needs beans 1.6.0 or later. It reports which assumption moves the answer most, the value at which economic
 net worth crosses zero (*"negative if work stops before 2039"*), what it did
 not test, and — for a decision question — the scenario delta decomposed by line, which is the cost of
 that decision in today's dollars.
+
+It can also run the same standard scenarios for every household from one answers
+file, carry last year's plan to a new date and split the change into its causes,
+check the books against a [portable](https://github.com/rtrimble13/portable)
+holdings file, and write the whole result as a report.
 
 Three things it will not do: state a figure without the assumptions that
 produced it, let a line you never mentioned become a silent zero, or write to

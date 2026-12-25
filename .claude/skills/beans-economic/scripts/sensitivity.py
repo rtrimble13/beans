@@ -21,6 +21,8 @@ assumption in turn and reports:
     discounts human capital AND future consumption, over different horizons,
     so "be conservative, raise the rate" moves the answer in a direction that
     depends on where you started;
+  * the PREMIUM on income, apart from the base rate: raising the base rate
+    moves every line and holds each line's own premium where it is;
   * the SIGN-FLIP boundary — the value at which economic net worth crosses
     zero — which is the most useful single sentence this analysis produces.
 
@@ -50,15 +52,20 @@ RATE_GRIDS = {
     "discount_rate": ["1%", "2%", "3%", "4%", "5%", "6%", "7%"],
     "income_growth": ["0%", "1%", "2%", "3%", "4%"],
     "inflation": ["0%", "1%", "2%", "3%", "4%"],
+    "income_premium": ["0%", "1%", "2%", "3%", "4%"],
 }
 HORIZON_OFFSETS = (-10, -5, 0, 5, 10)
 
 FLAGS = {"discount_rate": "--rate", "income_growth": "--growth",
          "inflation": "--inflation", "work_years": "--work-years",
-         "live_years": "--live-years"}
+         "live_years": "--live-years", "income_premium": "--income-premium"}
+# What a horizon is swept with when the plan gives the date it ends.
+DATED = {"work_years": ("work", "--work-until"),
+         "live_years": ("live", "--live-until")}
 LABELS = {"discount_rate": "discount rate", "income_growth": "income growth",
           "inflation": "inflation", "work_years": "years until you stop working",
-          "live_years": "planning horizon"}
+          "live_years": "planning horizon",
+          "income_premium": "premium for uncertain pay"}
 
 # Varied in a copy of the document, because no flag reaches a schedule.
 LEVEL_GRID = ("-20%", "-10%", "0%", "+10%", "+20%")
@@ -78,6 +85,7 @@ PARAMETERS = (*FLAGS, *LEVELS, *GROWTHS, RETIREMENT)
 RUN_RATES = {"income": ("--income", "monthly_income_basis"),
              "consumption": ("--expense", "monthly_expense_basis")}
 
+TOGETHER = "changes that happen together"
 INFLATION_CAUTION = (
     "moves the growth of spending and leaves the discount rate alone, so it "
     "tests spending that outruns prices, not inflation in general. General "
@@ -85,39 +93,56 @@ INFLATION_CAUTION = (
     "changes little.")
 
 
-# The parts of economic net worth, and the sign each one enters it with.
-PARTS = {"human_capital": 1, "future_consumption": -1, "other_benefits": 1,
-         "other_obligations": -1, "financial_capital": 1,
-         "financial_liabilities": -1}
-
-
 def run(flags: list[str], *, config: str | None, beans: str,
         ledger: str | None) -> dict:
-    argv = ["economic", "npv"]
-    if config:
-        argv += ["--file", config]
-    return eio.run_json(argv + flags, beans=beans, ledger=ledger)
+    return eio.run_plan(config, *flags, beans=beans, ledger=ledger)
 
 
 def base_assumptions(data: dict) -> dict:
     """The assumptions actually in force, read back from the report rather
     than from what we think we passed."""
     return {
+        "as_of": data["as_of"],
         "discount_rate": Decimal(str(data["discount_rate_pct"])) / 100,
         "income_growth": Decimal(str(data["income_growth_pct"])) / 100,
         "inflation": Decimal(str(data["inflation_pct"])) / 100,
         "work_years": int(data["work_months"]) // 12,
         "live_years": int(data["live_months"]) // 12,
+        "dated": {name: date.fromisoformat(data[f"{name}_until"])
+                  for name in data.get("dated_horizons", [])},
+        "premiums": {kind: (Decimal(str(rate))
+                            - Decimal(str(data["discount_rate_pct"]))) / 100
+                     for kind, rate in data.get("line_rates_pct",
+                                                {}).items()},
     }
 
 
-def _bisect_zero(parameter: str, low, high, *, config, beans, ledger,
+def _axis(parameter: str, base: dict) -> tuple[str, list, "callable"]:
+    """The flag that varies a setting, its grid, and how a value is written."""
+    if parameter in RATE_GRIDS:
+        grid = [eio.parse_rate(v, field=parameter, allow_negative=True)
+                for v in RATE_GRIDS[parameter]]
+        if parameter == "discount_rate":
+            # A line with a negative premium cannot go below a rate of zero.
+            lowest = min(base.get("premiums", {}).values(), default=0)
+            grid = [rate for rate in grid if rate + lowest >= 0]
+        return FLAGS[parameter], grid, lambda x: eio.rate_str(x, places=4)
+    name, flag = DATED[parameter]
+    if name in base.get("dated", {}):
+        end = base["dated"][name]
+        return flag, list(HORIZON_OFFSETS), \
+            lambda x: plan_doc.add_years(end, int(round(x))).isoformat()
+    return FLAGS[parameter], \
+        sorted({max(1, base[parameter] + off) for off in HORIZON_OFFSETS}), \
+        lambda x: str(int(round(x)))
+
+
+def _bisect_zero(flag: str, text_of, low, high, *, config, beans, ledger,
                  is_rate: bool, rounds: int = 14):
     """Find where economic net worth crosses zero between two grid points."""
     def value_at(x):
-        text = eio.rate_str(x, places=4) if is_rate else str(int(round(x)))
-        result = run([FLAGS[parameter], text], config=config, beans=beans,
-                     ledger=ledger)
+        text = text_of(x)
+        result = run([flag, text], config=config, beans=beans, ledger=ledger)
         return text, eio.dec(result["economic_net_worth"])
 
     lo_text, lo_val = value_at(low)
@@ -141,25 +166,20 @@ def _bisect_zero(parameter: str, low, high, *, config, beans, ledger,
 
 def sweep(parameter: str, base: dict, *, config, beans, ledger,
           decimals: int) -> dict:
-    is_rate = parameter in RATE_GRIDS
-    if is_rate:
-        values = list(RATE_GRIDS[parameter])
-        numeric = [eio.parse_rate(v, field=parameter, allow_negative=True)
-                   for v in values]
-    else:
-        anchor = base[parameter]
-        numeric = sorted({max(1, anchor + off) for off in HORIZON_OFFSETS})
-        values = [str(v) for v in numeric]
+    flag, numeric, text_of = _axis(parameter, base)
+    if "as_of" in base and flag.endswith("-until"):
+        numeric = [x for x in numeric
+                   if text_of(x) > base["as_of"]]
+    values = [text_of(x) for x in numeric]
 
     points = []
     for text in values:
-        result = run([FLAGS[parameter], text], config=config, beans=beans,
-                     ledger=ledger)
+        result = run([flag, text], config=config, beans=beans, ledger=ledger)
         points.append({"value": text,
                        "economic_net_worth": result["economic_net_worth"]})
 
     out = summarize(parameter, LABELS[parameter], points, decimals)
-    out["flag"] = FLAGS[parameter]
+    out["flag"] = flag
     if parameter == "inflation" and not out["inert"]:
         out["caution"] = INFLATION_CAUTION
 
@@ -168,9 +188,9 @@ def sweep(parameter: str, base: dict, *, config, beans, ledger,
             zip(values, worths), zip(values[1:], worths[1:])):
         if (a_val > 0) != (b_val > 0):
             found = _bisect_zero(
-                parameter, numeric[values.index(a_text)],
+                flag, text_of, numeric[values.index(a_text)],
                 numeric[values.index(b_text)], config=config, beans=beans,
-                ledger=ledger, is_rate=is_rate)
+                ledger=ledger, is_rate=parameter in RATE_GRIDS)
             if found:
                 out["sign_flip"] = found
             break
@@ -353,10 +373,19 @@ def sweep_retirement(variants: Variants,
             offsets.append(years)
         except plan_doc.CannotVary as exc:
             skipped.append(f"{years:+d} years: {exc}")
-    dates = [plan_doc.add_years(stop, years).isoformat() for years in offsets]
-    points = [{"value": when, "years": years,
+
+    def when(years: int) -> str:
+        """The date, or each person's when they stop on different ones."""
+        stops = plan.stops()
+        if len(set(stops.values())) == 1:
+            return plan_doc.add_years(stop, years).isoformat()
+        return ", ".join(f"{person} {plan_doc.add_years(end, years)}"
+                         for person, end in stops.items())
+
+    dates = [when(years) for years in offsets]
+    points = [{"value": text, "years": years,
                "economic_net_worth": eio.money_str(w, decimals)}
-              for when, years, w in zip(dates, offsets, worths)]
+              for text, years, w in zip(dates, offsets, worths)]
     if len(points) < 2:
         return None, skipped
     out = summarize(RETIREMENT, "date you stop working", points, decimals)
@@ -377,8 +406,7 @@ def sweep_retirement(variants: Variants,
                     done=lambda a, b: b - a <= 1)
             except plan_doc.CannotVary:
                 low, high = offsets[index], offsets[index + 1]
-            low, high = (plan_doc.add_years(stop, n).isoformat()
-                         for n in (low, high))
+            low, high = when(low), when(high)
             positive_first = worths[index] > 0
             out["sign_flip"] = {
                 "crosses_between": [low, high],
@@ -416,43 +444,21 @@ def not_tested(plan: plan_doc.Plan, wanted: list[str], asked: bool,
         gaps.append({"what": f"dates of: {', '.join(dated)}",
                      "why": "only the amounts are varied; move a date in a "
                             "second document and use --compare"})
-    gaps.append({"what": "changes that happen together",
+    gaps.append({"what": TOGETHER,
                  "why": "each assumption is varied alone; losing an earner, "
-                        "for example, changes income, spending and benefits, "
-                        "and needs its own document and --compare"})
+                        "for example, changes income, spending and benefits. "
+                        "scenarios.py runs the standard ones"})
     return gaps
 
 
 def compare(base_config, other_config, *, beans, ledger, decimals) -> dict:
-    """Two plans, line by line. `effect` is what a line's change does to
-    economic net worth, so a debt that falls has a positive one, and the
-    effects have to add up to the whole change."""
+    """Two plans, line by line."""
     left = run([], config=base_config, beans=beans, ledger=ledger)
     right = run([], config=other_config, beans=beans, ledger=ledger)
-    rows, explained, change = [], Decimal(0), Decimal(0)
-    for field in ("economic_net_worth", *PARTS):
-        if field not in left or field not in right:
-            continue
-        delta = eio.dec(right[field]) - eio.dec(left[field])
-        row = {"field": field, "base": left[field], "other": right[field],
-               "delta": eio.signed_str(delta, decimals)}
-        if field in PARTS:
-            row["effect"] = eio.signed_str(delta * PARTS[field], decimals)
-            explained += delta * PARTS[field]
-        else:
-            change = delta
-        rows.append(row)
-    out = {"base_config": base_config or "(no config)",
-           "other_config": other_config,
-           "base_as_of": left["as_of"], "other_as_of": right["as_of"],
-           "rows": rows, "adds_up": explained == change}
-    if not out["adds_up"]:
-        out["unexplained"] = eio.signed_str(change - explained, decimals)
-        out["note"] = (
-            f"the lines explain {eio.signed_str(explained, decimals)} of a "
-            f"change of {eio.signed_str(change, decimals)}. Something is "
-            "missing from this comparison: do not brief from it.")
-    return out
+    return {"base_config": base_config or "(no config)",
+            "other_config": other_config,
+            "base_as_of": left["as_of"], "other_as_of": right["as_of"],
+            **eio.compare_runs(left, right, decimals)}
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -523,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     result = {
         "report": "beans-economic/sensitivity",
         "config": args.config,
+        "config_sha256": eio.sha256(args.config) if args.config else None,
         "base": {
             "economic_net_worth": base_run["economic_net_worth"],
             "accounting_net_worth": base_run["accounting_net_worth"],
@@ -532,6 +539,11 @@ def main(argv: list[str] | None = None) -> int:
                 "inflation": eio.rate_str(base["inflation"]),
                 "work_years": base["work_years"],
                 "live_years": base["live_years"],
+                **{f"{name}_until": end.isoformat()
+                   for name, end in base["dated"].items()},
+                "line_rates": {kind: eio.rate_str(
+                    base["discount_rate"] + premium)
+                    for kind, premium in base["premiums"].items()},
             },
             "basis": variants.plan.basis or "not stated",
             "monthly_income_basis": base_run.get("monthly_income_basis"),

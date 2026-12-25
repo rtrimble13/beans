@@ -99,6 +99,7 @@ class Segment:
     from_date: date
     amount: int
     growth: Decimal = Decimal(0)  # annual
+    person: str = ""  # whose schedule this row belongs to, when a line has several
 
 
 @dataclass
@@ -108,9 +109,11 @@ class Component:
     mode:
       auto   - estimate from the ledger run-rate (income/consumption only)
       scalar - a flat/growing annuity of `amount` per month over `years`
-      stream - a piecewise-constant schedule of `segments`
+      stream - a piecewise-constant schedule of `segments`, or one for each
+               person named on them
       none   - excluded (zero)
     `flows` holds optional one-off dated lump sums for any mode.
+    `premium` is added to the document's discount rate for this line alone.
     """
 
     kind: str
@@ -118,6 +121,7 @@ class Component:
     amount: int | None = None       # scalar monthly minor units
     growth: Decimal | None = None   # scalar annual growth (None = use default)
     years: int | None = None        # horizon override (else the kind default)
+    premium: Decimal = Decimal(0)   # annual, over the document's rate
     segments: list[Segment] = field(default_factory=list)
     flows: list[tuple[date, int]] = field(default_factory=list)
 
@@ -129,6 +133,10 @@ class EconomicInputs:
     lookback: int = 12
     work_years: int = 25
     live_years: int = 40
+    # An end date in place of a number of years. It stays put when `as_of`
+    # moves, which a number of years does not.
+    work_until: date | None = None
+    live_until: date | None = None
     income_growth: Decimal = Decimal(0)
     inflation: Decimal = Decimal(0)
     components: dict[str, Component] = field(default_factory=dict)
@@ -206,9 +214,12 @@ def pv_stream(segments: list[Segment], as_of: date, annual_rate: Decimal,
     for i, seg in enumerate(ordered):
         g = periodic_rate(seg.growth)
         seg_start = max(seg.from_date, as_of)  # clamp a segment already begun
-        seg_end = ordered[i + 1].from_date if i + 1 < len(ordered) \
-            else horizon_end
-        n = _months_between(seg_start, seg_end)
+        last = i + 1 == len(ordered)
+        seg_end = horizon_end if last else ordered[i + 1].from_date
+        # A row in effect today runs for every payment up to the horizon,
+        # month ends included, exactly as an annuity over it would.
+        n = (_payments_by(seg_start, seg_end) if last and seg_start == as_of
+             else _months_between(seg_start, seg_end))
         if n <= 0:
             continue
         # If the segment began before as_of, its amount has already grown from
@@ -230,6 +241,16 @@ def _months_between(as_of: date, when: date) -> int:
     if when.day < as_of.day:
         months -= 1
     return max(0, months)
+
+
+def _payments_by(as_of: date, end: date) -> int:
+    """Monthly payments after `as_of` and on or before `end`. Like
+    `_months_between`, except that a payment due on the 31st falls on the last
+    day of a shorter month."""
+    months = _months_between(as_of, end)
+    if end > as_of and add_months_clamped(as_of, months + 1) <= end:
+        months += 1
+    return months
 
 
 # -- the economic balance sheet ----------------------------------------------
@@ -329,44 +350,85 @@ def _run_rates(led: Ledger, inputs: EconomicInputs, use_budget: bool,
     return _totals(_run_rate_accounts(led, inputs, use_budget, use_recurring))
 
 
+def _horizon(as_of: date, years: int, until: date | None) -> tuple[int, date]:
+    """A horizon as a number of monthly payments and the date it ends."""
+    if until is None:
+        months = min(years * 12, MAX_HORIZON_MONTHS)
+    else:
+        months = min(_payments_by(as_of, until), MAX_HORIZON_MONTHS)
+        if months < MAX_HORIZON_MONTHS:
+            return months, until
+    # add_months_clamped keeps as_of's day-of-month, so the horizon is
+    # exactly `months` payments long, for an annuity and a schedule alike
+    # (plain add_months would snap to the 1st and lose up to a month).
+    return months, add_months_clamped(as_of, months)
+
+
+def _line_horizon(inputs: EconomicInputs, comp: Component) -> tuple[int, date]:
+    if comp.years is not None:
+        return _horizon(inputs.as_of, comp.years, None)
+    if _COMPONENTS[comp.kind].horizon_field == "work_years":
+        return _horizon(inputs.as_of, inputs.work_years, inputs.work_until)
+    return _horizon(inputs.as_of, inputs.live_years, inputs.live_until)
+
+
+def _line_rate(inputs: EconomicInputs, comp: Component) -> Decimal:
+    """The rate this line is discounted at."""
+    rate = inputs.discount_rate + comp.premium
+    if rate < 0:
+        raise BeansError(
+            f"{_COMPONENTS[comp.kind].label}: a discount rate of "
+            f"{_pct(inputs.discount_rate * 100)} with a premium of "
+            f"{_pct(comp.premium * 100)} is negative")
+    return rate
+
+
+def _people(comp: Component) -> dict[str, list[Segment]]:
+    """A line's schedules by name; one unnamed schedule is under ''."""
+    out: dict[str, list[Segment]] = {}
+    for segment in comp.segments:
+        out.setdefault(segment.person, []).append(segment)
+    return out
+
+
 def _component_pv(inputs: EconomicInputs, comp: Component,
-                  run_rates: dict[str, int]) -> int:
+                  run_rates: dict[str, int]) -> tuple[int, dict[str, int]]:
+    """The line's present value, and each named person's part of it."""
+    if comp.mode == "none":
+        return 0, {}
     spec = _COMPONENTS[comp.kind]
-    horizon_years = comp.years if comp.years is not None \
-        else getattr(inputs, spec.horizon_field)
-    horizon_months = min(horizon_years * 12, MAX_HORIZON_MONTHS)
+    months, horizon_end = _line_horizon(inputs, comp)
+    rate = _line_rate(inputs, comp)
     default_growth = (getattr(inputs, spec.growth_field)
                       if spec.growth_field else Decimal(0))
 
-    if comp.mode == "none":
-        return 0
     if comp.mode == "auto":
         basis = run_rates.get(comp.kind)
         if basis is None:  # no ledger basis (pension/inheritance/bequest/other)
-            return 0
-        return pv_annuity(basis, inputs.discount_rate, horizon_months,
-                          default_growth)
+            return 0, {}
+        return pv_annuity(basis, rate, months, default_growth), {}
+    parts: dict[str, int] = {}
     if comp.mode == "scalar":
         growth = comp.growth if comp.growth is not None else default_growth
-        pv = pv_annuity(comp.amount or 0, inputs.discount_rate, horizon_months,
-                        growth)
+        pv = pv_annuity(comp.amount or 0, rate, months, growth)
     elif comp.mode == "stream":
-        # add_months_clamped keeps as_of's day-of-month, so the horizon is
-        # exactly `horizon_months` payments long — matching the scalar path
-        # (plain add_months would snap to the 1st and lose up to a month).
-        horizon_end = add_months_clamped(inputs.as_of, horizon_months)
-        pv = pv_stream(comp.segments, inputs.as_of, inputs.discount_rate,
-                       horizon_end)
+        # Rounded once for each person, so that the parts add up to the line.
+        parts = {person: pv_stream(segments, inputs.as_of, rate, horizon_end)
+                 for person, segments in _people(comp).items()}
+        pv = sum(parts.values())
     else:
-        return 0
+        return 0, {}
     if comp.flows:
-        pv += pv_flows(comp.flows, inputs.as_of, inputs.discount_rate)
-    return pv
+        pv += pv_flows(comp.flows, inputs.as_of, rate)
+    return pv, {person: part for person, part in parts.items() if person}
 
 
 def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
                            use_budget: bool = False,
                            use_recurring: bool = False) -> dict:
+    if inputs.live_until is not None and inputs.live_until <= inputs.as_of:
+        raise BeansError(f"live_until ({inputs.live_until}) is not after the "
+                         f"as-of date ({inputs.as_of})")
     pos = led.position(as_of=inputs.as_of)
     financial_capital = pos["assets"]
     financial_liabilities = pos["liabilities"]
@@ -379,9 +441,9 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
                 if estimated else {})
     run_rates = _totals(accounts)
 
-    pv = {kind: (_component_pv(inputs, inputs.components[kind], run_rates)
-                 if kind in inputs.components else 0)
-          for kind in _COMPONENTS}
+    valued = {kind: _component_pv(inputs, comp, run_rates)
+              for kind, comp in inputs.components.items()}
+    pv = {kind: valued.get(kind, (0, {}))[0] for kind in _COMPONENTS}
 
     human_capital = pv["income"]
     other_benefits = pv["pension"] + pv["inheritance"]
@@ -405,6 +467,10 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
     total_liabilities = (financial_liabilities + future_consumption
                          + other_obligations)
     economic_net_worth = total_assets - total_liabilities
+    work_months, work_until = _horizon(inputs.as_of, inputs.work_years,
+                                       inputs.work_until)
+    live_months, live_until = _horizon(inputs.as_of, inputs.live_years,
+                                       inputs.live_until)
 
     return {
         "report": "economic_balance_sheet",
@@ -412,8 +478,21 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
         "discount_rate_pct": float(inputs.discount_rate * 100),
         "income_growth_pct": float(inputs.income_growth * 100),
         "inflation_pct": float(inputs.inflation * 100),
-        "work_months": inputs.work_years * 12,
-        "live_months": inputs.live_years * 12,
+        # Every rate used: a line's own is the discount rate plus its premium.
+        "line_rates_pct": {
+            kind: float(_line_rate(inputs, comp) * 100)
+            for kind, comp in inputs.components.items()
+            if comp.mode != "none"},
+        "work_months": (work_months if inputs.work_until
+                        else inputs.work_years * 12),
+        "live_months": (live_months if inputs.live_until
+                        else inputs.live_years * 12),
+        "work_until": work_until,
+        "live_until": live_until,
+        # Whether the document gave dates, which stay put as time passes.
+        "dated_horizons": [name for name, given in (
+            ("work", inputs.work_until), ("live", inputs.live_until))
+            if given],
         "lookback_months": inputs.lookback,
         # The monthly figure actually used to value each line (the override or
         # scalar amount when given, else the ledger run-rate), not just the
@@ -426,6 +505,9 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
         # What each `auto` line was estimated from, and what was left out of
         # it. A line with an amount of its own has no entry.
         "run_rate_accounts": {kind: accounts[kind] for kind in estimated},
+        # Each named person's part of a line that holds several schedules.
+        "by_person": {kind: parts for kind, (_, parts) in valued.items()
+                      if parts},
         "assets": assets,
         "liabilities": liabilities,
         "financial_capital": financial_capital,
@@ -454,12 +536,33 @@ def _monthly_basis(comp: Component | None, run_rate: int) -> int:
     return 0
 
 
+def _pct(value) -> str:
+    """One decimal place, or two when the rate needs them (2.25%)."""
+    text = f"{float(value):.2f}"
+    return (text[:-1] if text.endswith("0") else text) + "%"
+
+
+_RATE_NAMES = {"income": "income", "pension": "pension",
+               "inheritance": "inheritance", "consumption": "spending",
+               "bequest": "bequests", "other": "obligations"}
+
+
 def _basis_line(data: dict) -> str:
-    return (f"Discount {data['discount_rate_pct']:.1f}% | "
-            f"income growth {data['income_growth_pct']:.1f}% | "
-            f"inflation {data['inflation_pct']:.1f}% | "
-            f"work {data['work_months'] // 12}y | "
-            f"horizon {data['live_months'] // 12}y")
+    base = data["discount_rate_pct"]
+    own = [f"{_RATE_NAMES[kind]} {_pct(rate)}"
+           for kind, rate in data["line_rates_pct"].items() if rate != base]
+
+    def horizon(name: str, months: str, until: str) -> str:
+        if name in data["dated_horizons"]:
+            return f"to {data[until].isoformat()}"
+        return f"{data[months] // 12}y"
+
+    return (f"Discount {_pct(base)}"
+            + (f" ({', '.join(own)})" if own else "") + " | "
+            f"income growth {_pct(data['income_growth_pct'])} | "
+            f"inflation {_pct(data['inflation_pct'])} | "
+            f"work {horizon('work', 'work_months', 'work_until')} | "
+            f"horizon {horizon('live', 'live_months', 'live_until')}")
 
 
 def _net_worth_cell(value: int, decimals: int, symbol: str) -> str:
@@ -500,10 +603,15 @@ def render_economic_balance_sheet(data: dict, decimals: int,
              _basis_line(data), ""]
     table = Table(align="lr")
 
+    people = {_COMPONENTS[kind].label: parts
+              for kind, parts in data["by_person"].items()}
+
     def block(title: str, amounts: dict[str, int], total: int) -> None:
         table.add(bold(title), "")
         for name, amount in amounts.items():
             table.add("  " + name, money(amount, decimals))
+            for person, part in people.get(name, {}).items():
+                table.add(f"    of which {person}", money(part, decimals))
         table.rule()
         table.add(bold(f"Total {title}"), money(total, decimals, symbol))
         table.add("", "")
@@ -572,8 +680,8 @@ _HEADING_KINDS = [
 ]
 
 _SETTING_KEYS = {"as_of", "discount_rate", "lookback_months", "work_years",
-                 "live_years", "income_growth", "inflation", "exclude",
-                 "include"}
+                 "live_years", "work_until", "live_until", "income_growth",
+                 "inflation", "exclude", "include"}
 
 
 def write_template(led: Ledger, as_of: date | None = None,
@@ -604,7 +712,11 @@ def write_template(led: Ledger, as_of: date | None = None,
      separated by commas.
      `Mode: scalar` uses the single Amount/Growth/Years row.
      `Mode: stream` uses the dated rows (a value prevails until the next date).
-     `Mode: none` excludes the line. Keep several files for scenarios. -->
+     `Mode: none` excludes the line. Keep several files for scenarios.
+     Optional: `work_until` and `live_until` dates in place of the numbers of
+     years; a `Person` column, for one schedule each; and a line such as
+     `Discount premium: 2.5%` under a `Mode:` line, for a line that is less
+     certain than the rest. -->
 
 ## Settings
 
@@ -680,6 +792,16 @@ def _tables(body: list[str]) -> list[tuple[list[str], list[list[str]]]]:
                 tables.append((rows[0], rows[1:]))
             current = []
     return tables
+
+
+def _find_premium(body: list[str]) -> str | None:
+    """The points a line adds to the discount rate, if it says."""
+    for line in body:
+        m = re.match(r"^\s*discount premium\s*:\s*(.*?)\s*$", line,
+                     re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return None
 
 
 def _find_mode(body: list[str]) -> str | None:
@@ -772,6 +894,9 @@ def _parse_component(kind: str, heading: str, body: list[str],
             "and consumption (nothing in the ledger estimates this line) — "
             "use scalar, stream, or none")
     comp = Component(kind=kind, mode=mode)
+    premium = _find_premium(body)
+    if premium is not None:
+        comp.premium = parse_percent(premium, allow_negative=True)
     if mode in ("auto", "none"):
         return comp
 
@@ -803,18 +928,25 @@ def _parse_component(kind: str, heading: str, body: list[str],
     fi, di, gi = _col(header, "from"), _col(header, "date"), _col(header,
                                                                   "growth")
     start_i = fi if fi is not None else (di if gi is not None else None)
+    pi = _col(header, "person")
     if start_i is not None:
         for row in rows:
+            person = _cell(row, pi)
+            if pi is not None and not person:
+                raise BeansError(
+                    f"component {heading!r}: every row of a table with a "
+                    "Person column needs a name")
             growth = (parse_percent(_cell(row, gi), allow_negative=True)
                       if _cell(row, gi) else Decimal(0))
             comp.segments.append(Segment(parse_date(_cell(row, start_i)),
                                          parse_amount(_cell(row, ai), decimals),
-                                         growth))
-        for earlier, later in zip(comp.segments, comp.segments[1:]):
-            if later.from_date <= earlier.from_date:
-                raise BeansError(
-                    f"component {heading!r} stream dates must be strictly "
-                    "ascending")
+                                         growth, person))
+        for person, segments in _people(comp).items():
+            for earlier, later in zip(segments, segments[1:]):
+                if later.from_date <= earlier.from_date:
+                    raise BeansError(
+                        f"component {heading!r} stream dates must be strictly "
+                        "ascending" + (f" for {person}" if person else ""))
     elif di is not None:
         for row in rows:
             comp.flows.append((parse_date(_cell(row, di)),
@@ -839,6 +971,14 @@ def _build_inputs(settings: dict[str, str],
                   if "work_years" in settings else 25)
     live_years = (_parse_int(settings["live_years"], "live_years")
                   if "live_years" in settings else 40)
+    until = {}
+    for name in ("work", "live"):
+        if f"{name}_until" not in settings:
+            continue
+        if f"{name}_years" in settings:
+            raise BeansError(f"Settings give both {name}_years and "
+                             f"{name}_until: keep one")
+        until[f"{name}_until"] = parse_date(settings[f"{name}_until"])
     for name, value in (("lookback_months", lookback), ("work_years",
                         work_years), ("live_years", live_years)):
         if value < 1:
@@ -847,6 +987,7 @@ def _build_inputs(settings: dict[str, str],
         as_of=as_of,
         discount_rate=parse_percent(settings["discount_rate"]),
         lookback=lookback, work_years=work_years, live_years=live_years,
+        **until,
         income_growth=(parse_percent(settings["income_growth"],
                                      allow_negative=True)
                        if "income_growth" in settings else Decimal(0)),

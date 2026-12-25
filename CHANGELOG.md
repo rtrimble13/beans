@@ -4,6 +4,26 @@ Every release of `beans` (published on PyPI as `beans-ledger`), newest first. Th
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
+### Added
+
+- A config document's schedule can have a `Person` column, which gives each person on a line their own rows. `beans economic bs` prints each part, and the `--json` output gains `by_person`.
+- A line in a config document can add to the discount rate for itself alone, with `Discount premium: 2.5%` under its `Mode:`. `--income-premium` does the same for income. Both statements print every rate used, and the `--json` output gains `line_rates_pct`. Documents without a premium give the same results as before.
+- `--work-until DATE` and `--live-until DATE`, and `work_until` and `live_until` in a config document's Settings, end a horizon on a date in place of a number of years. The `--json` output gains `work_until`, `live_until` and `dated_horizons`.
+- The `beans-economic` skill writes and values a base case and a standard set of scenarios from one answers file, and lists each scenario it could not run with the reason.
+- The `beans-economic` skill rolls a plan forward to a new date with the same end date, and splits the change since the last one into parts that add up.
+- The `beans-economic` skill compares ledger balances with portable's holdings file. It lists differences and posts nothing.
+- The `beans-economic` skill writes its result as a Markdown report whose figures all come from the tools' output.
+
+### Changed
+
+- The `beans-economic` skill now needs this version of `beans`. Its sensitivity report also tests a discount premium on income.
+
+### Fixed
+
+- `beans economic` counts the payments of a schedule correctly when the as-of date is 29 February. It counted one too few.
+
 ## [1.5.0] - 2026-12-25
 
 ### Fixed

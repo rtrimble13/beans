@@ -1013,6 +1013,9 @@ document (`--file`) for a detailed, versionable plan.
 | `-r, --rate PERCENT` | Annual discount rate. Default: `3` (or the `economic.discount_rate` config value). |
 | `--work-years N` | Human-capital horizon — years of future income to value. Default: 25. |
 | `--live-years N` | Consumption horizon — years of future spending to value. Default: 40. |
+| `--work-until DATE` | End the human-capital horizon on a date, in place of `--work-years`. |
+| `--live-until DATE` | End the consumption horizon on a date, in place of `--live-years`. |
+| `--income-premium PERCENT` | Points added to the discount rate for income alone. Default: the document's, else 0. |
 | `--growth PERCENT` | Annual growth of future income. Default: 0. May be negative. |
 | `--inflation PERCENT` | Annual growth of future consumption. Default: 0. May be negative. |
 | `--lookback N` | Months of history used to estimate the income/expense run-rate. Default: 12. |
@@ -1027,8 +1030,9 @@ document (`--file`) for a detailed, versionable plan.
 
 Without a `--file`, human capital and future consumption are estimated from your
 recent income and expense **run-rate** (the same engine `forecast` uses),
-projected over the horizons and discounted. A higher discount rate reflects a
-riskier income stream and lowers human capital.
+projected over the horizons and discounted. One discount rate applies to every
+line unless a line has a premium of its own, and both statements print every rate
+they used.
 
 ### What the estimate leaves out
 
@@ -1074,7 +1078,8 @@ of your assumptions, and it never touches your ledger.
 
 The document has a `## Settings` table (discount rate, horizons, growth,
 inflation, `as_of`, and optionally `exclude` and `include`, each a list of
-accounts separated by commas) and one section per line of the statement — **Human
+accounts separated by commas; `work_until` and `live_until` are dates that can
+stand in for `work_years` and `live_years`) and one section per line of the statement — **Human
 capital**, **Future consumption**, **Pension / benefits**, **Expected
 inheritance**, **Bequests / obligations**. Each section has a `Mode:` line:
 
@@ -1084,6 +1089,28 @@ inheritance**, **Bequests / obligations**. Each section has a `Mode:` line:
 | `scalar` | A flat/growing monthly amount over a horizon — one `Amount / Growth / Years` row. |
 | `stream` | A piecewise-constant schedule — a table of `From-date / Amount / Growth` rows, where each value prevails until the next date. A `Date / Amount` table instead models one-off lump sums (an inheritance received, tuition paid). |
 | `none` | Exclude the line. |
+
+**A schedule for each person.** Add a `Person` column to a `stream` schedule and
+each name has its own rows, with its own dates. The line is their sum. `bs`
+prints each part, and `--json` has them in `by_person`:
+
+```
+| Person | From (date) | Amount (monthly) | Growth |
+|---|---|---|---|
+| Alex   | 2026-12-01  | 7500             | 1%     |
+| Alex   | 2046-12-01  | 0                | 0%     |
+| Sam    | 2026-12-01  | 5000             | 1%     |
+| Sam    | 2048-06-01  | 0                | 0%     |
+```
+
+**A rate for one line.** Write `Discount premium: 2.5%` under a line's `Mode:` to
+discount that line at the document's rate plus 2.5 points. `--rate` then moves
+every line and keeps the premium. A total below zero is refused. `--json` lists
+the rate of each line in `line_rates_pct`.
+
+**An end date or a number of years.** `live_years: 40` counts from `as_of`, so the
+same document valued a year later runs a year longer. `live_until: 2066-09-30`
+does not move. Giving both is an error. A final partial month is not counted.
 
 **Precedence:** an explicit CLI flag overrides the document field, which
 overrides the `auto` estimate. `--exclude` and `--include` add to the document's
@@ -1106,9 +1133,11 @@ so `--use-budget` and `--use-recurring` apply them as they stand today.
 - Use a `stream` with a retirement row of `0` to stop human capital at the age
   you plan to stop working — that is more honest than a flat annuity that runs
   income to the horizon.
-- Raise `--rate` for a volatile or commission-based income and lower it for a
-  tenured or government salary; the discount rate is where income risk enters
-  the analysis.
+- Use `--income-premium` for a volatile or commission-based income. Raising
+  `--rate` instead discounts future spending harder too, which can make a risky
+  income look *better*.
+- Prefer `work_until` and `live_until` in a document you mean to keep: they stay
+  put when you value it again next year.
 - Keep separate config files for scenarios and diff them — the economic net
   worth delta between `base.md` and `retire-early.md` is exactly the cost of the
   decision in today's dollars.

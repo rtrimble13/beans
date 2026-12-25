@@ -1216,7 +1216,7 @@ def test_base_assumptions_are_read_back_from_the_report():
     """Not from what we think we passed — flags, config and defaults interact,
     and the report is the only authority on what was actually used."""
     base = sensitivity.base_assumptions({
-        "discount_rate_pct": 3.0, "income_growth_pct": 1.0,
+        "as_of": "2026-11-30", "discount_rate_pct": 3.0, "income_growth_pct": 1.0,
         "inflation_pct": 2.0, "work_months": 300, "live_months": 480})
     assert base["discount_rate"] == Decimal("0.03")
     assert base["work_years"] == 25
@@ -1756,7 +1756,7 @@ def test_a_comparison_across_two_dates_adds_up(dated_ledger, tmp_path):
 def test_a_comparison_that_does_not_add_up_says_so(monkeypatch):
     """As if beans grew a line this script has never heard of."""
     base = {"as_of": "2026-11-30", "economic_net_worth": "100.00",
-            **{field: "0.00" for field in sensitivity.PARTS}}
+            **{field: "0.00" for field in econ_io.PARTS}}
     results = iter([base, {**base, "economic_net_worth": "90.00",
                            "financial_liabilities": "7.00"}])
     monkeypatch.setattr(sensitivity, "run", lambda *a, **k: next(results))
@@ -1877,15 +1877,15 @@ def test_economic_preflight_asks_for_a_newer_beans(monkeypatch):
         raise econ_io.BeansCommandError(
             argv, 2, "beans: error: unrecognized arguments: --as-of")
     monkeypatch.setattr(econ_preflight.shutil, "which", lambda _: "beans")
-    monkeypatch.setattr(econ_preflight.subprocess, "run",
+    monkeypatch.setattr(econ_io.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(
                             a, 0, stdout="beans 1.4.0\n", stderr=""))
     monkeypatch.setattr(econ_preflight.eio, "run_json", refuse)
     report = econ_preflight.check(
         beans="beans", ledger=None, lookback=12, work_years=25,
         live_years=40, as_of=date(2026, 11, 30))
-    assert report["blockers"] == ["beans 1.4.0 cannot read a position as of "
-                                  "a date: upgrade to beans 1.5.0 or later"]
+    assert report["blockers"] == ["beans 1.4.0 is too old for this skill: "
+                                  "upgrade to beans 1.6.0 or later"]
 
 
 @pytest.mark.skipif(shutil.which("beans") is None,

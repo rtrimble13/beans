@@ -225,6 +225,8 @@ flips   : {}
       (10 years earlier .. 10 years later)
   income from work               524,453.02 .. 1,044,189.90   span 519,736.88
       (20% lower .. 20% higher; breaks even at -60.4%)
+  premium for uncertain pay      403,821.55 ..   784,321.46   span 380,499.91
+      (4% added to the discount rate .. none)
   discount rate                  572,614.63 ..   935,485.14   span 362,870.51
       (7% .. 1%; monotonic on this plan)
   spending                       621,035.26 ..   947,607.65   span 326,572.39
@@ -256,7 +258,7 @@ dates of: pension and benefits
     only the amounts are varied; move a date in a second document and use --compare
 changes that happen together
     each assumption is varied alone; losing an earner, for example, changes
-    income, spending and benefits, and needs its own document and --compare
+    income, spending and benefits. scenarios.py runs the standard ones
 ```
 
 "Nothing takes this negative" would be a claim. "Nothing that was tested takes
@@ -313,10 +315,12 @@ Backed by:   13 months of history projected 25 years forward (1:23), on a
 What moves it, most first:
   1. When work stops — $527,411 five years earlier, $1,017,812 five later.
   2. Income — $524,453 to $1,044,190 across ±20%. Breaks even 60% lower.
-  3. Discount rate — $935,485 at 1% down to $572,615 at 7%, monotonic here.
+  3. How certain the income is — $403,822 if it is discounted 4 points harder
+     than the rest of the plan.
+  4. Discount rate — $935,485 at 1% down to $572,615 at 7%, monotonic here.
      (On the auto defaults this same sweep is NOT monotonic — it peaks near
      3%. Which shape you get depends on the horizons in play, so check.)
-  4. Spending — $621,035 to $947,608 across ±20%.
+  5. Spending — $621,035 to $947,608 across ±20%.
 
 Nothing that was tested takes this negative.
 Not tested: losing the job and drawing the pension early, together.
@@ -348,8 +352,12 @@ number depends on. Along the way the skill declined to:
 - **Keep the documents.** `base.md`, `retire-early.md`, `no-pension.md`. The
   diff between two of them is the cost of a decision in today's dollars, and
   that is the most useful thing this tool produces.
+- **Run the standard scenarios.** `scenarios.py answers.json -o ebs/plan` tests
+  the shocks that change several lines at once, such as losing an earner, and
+  lists any it could not run and why.
 - **Revisit after a real change** — a raise, a new pension, a house. The plan
-  is a document, not a one-off calculation.
+  is a document, not a one-off calculation. A year on, `roll_forward.py` carries
+  it to the new date and shows what time did and what you changed.
 - **Fix the inputs first.** If preflight flags a drifting run-rate, the
   [`beans-report` skill](10-reporting-skill.md) will tell you what is drifting
   and by how much, which makes the next set of answers better.
