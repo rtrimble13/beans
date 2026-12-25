@@ -85,6 +85,12 @@ INFLATION_CAUTION = (
     "changes little.")
 
 
+# The parts of economic net worth, and the sign each one enters it with.
+PARTS = {"human_capital": 1, "future_consumption": -1, "other_benefits": 1,
+         "other_obligations": -1, "financial_capital": 1,
+         "financial_liabilities": -1}
+
+
 def run(flags: list[str], *, config: str | None, beans: str,
         ledger: str | None) -> dict:
     argv = ["economic", "npv"]
@@ -418,20 +424,35 @@ def not_tested(plan: plan_doc.Plan, wanted: list[str], asked: bool,
 
 
 def compare(base_config, other_config, *, beans, ledger, decimals) -> dict:
+    """Two plans, line by line. `effect` is what a line's change does to
+    economic net worth, so a debt that falls has a positive one, and the
+    effects have to add up to the whole change."""
     left = run([], config=base_config, beans=beans, ledger=ledger)
     right = run([], config=other_config, beans=beans, ledger=ledger)
-    fields = ("economic_net_worth", "human_capital", "future_consumption",
-              "other_benefits", "other_obligations", "financial_capital")
-    rows = []
-    for field in fields:
+    rows, explained, change = [], Decimal(0), Decimal(0)
+    for field in ("economic_net_worth", *PARTS):
         if field not in left or field not in right:
             continue
         delta = eio.dec(right[field]) - eio.dec(left[field])
-        rows.append({"field": field, "base": left[field],
-                     "other": right[field],
-                     "delta": eio.signed_str(delta, decimals)})
-    return {"base_config": base_config or "(no config)",
-            "other_config": other_config, "rows": rows}
+        row = {"field": field, "base": left[field], "other": right[field],
+               "delta": eio.signed_str(delta, decimals)}
+        if field in PARTS:
+            row["effect"] = eio.signed_str(delta * PARTS[field], decimals)
+            explained += delta * PARTS[field]
+        else:
+            change = delta
+        rows.append(row)
+    out = {"base_config": base_config or "(no config)",
+           "other_config": other_config,
+           "base_as_of": left["as_of"], "other_as_of": right["as_of"],
+           "rows": rows, "adds_up": explained == change}
+    if not out["adds_up"]:
+        out["unexplained"] = eio.signed_str(change - explained, decimals)
+        out["note"] = (
+            f"the lines explain {eio.signed_str(explained, decimals)} of a "
+            f"change of {eio.signed_str(change, decimals)}. Something is "
+            "missing from this comparison: do not brief from it.")
+    return out
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -515,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
             "basis": variants.plan.basis or "not stated",
             "monthly_income_basis": base_run.get("monthly_income_basis"),
             "monthly_expense_basis": base_run.get("monthly_expense_basis"),
+            "run_rate_accounts": base_run.get("run_rate_accounts", {}),
         },
         "sweeps": sweeps,
         "drivers": [s["parameter"] for s in ranked],
@@ -531,6 +553,8 @@ def main(argv: list[str] | None = None) -> int:
         result["comparison"] = compare(args.config, args.compare,
                                        beans=args.beans, ledger=args.ledger,
                                        decimals=decimals)
+        if "note" in result["comparison"]:
+            print(f"warning: {result['comparison']['note']}", file=sys.stderr)
 
     text = json.dumps(result, indent=2)
     if args.out:

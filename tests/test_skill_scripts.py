@@ -1708,6 +1708,212 @@ def test_sensitivity_compares_two_plans(economic_ledger, tmp_path):
     assert rows["economic_net_worth"]["delta"].startswith("-")
     # The books are the books; only the assumed lines move.
     assert rows["financial_capital"]["delta"] == "+0.00"
+    assert json.loads(out.read_text())["comparison"]["adds_up"] is True
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_a_comparison_across_two_dates_adds_up(dated_ledger, tmp_path):
+    """A year apart, balances move too. $9,000 of debt paid down is part of
+    the change in economic net worth, so it has to be one of the lines."""
+    def plan(as_of, live_years):
+        source, out = tmp_path / "a.json", tmp_path / f"{as_of}.md"
+        source.write_text(json.dumps({
+            "as_of": as_of,
+            "settings": {"discount_rate": "2.75%", "basis": "real",
+                         "live_years": live_years},
+            "lines": {
+                "income": {"mode": "stream", "segments": [
+                    {"from": "2025-01-01", "amount": "13333.33"},
+                    {"from": "2045-11-30", "amount": "0"}]},
+                "consumption": {"mode": "scalar", "amount": "9777.77"},
+                "pension": {"mode": "stream", "segments": [
+                    {"from": "2045-11-30", "amount": "4321.09"}]},
+                "other": {"mode": "stream", "flows": [
+                    {"date": "2034-09-01", "amount": "100000"}]}}}))
+        assert build_config.main([str(source), "-o", str(out),
+                                  "-f", dated_ledger]) == 0
+        return str(out)
+
+    out = tmp_path / "sens.json"
+    assert sensitivity.main([
+        "--file", plan("2025-11-30", 50), "--compare", plan("2026-11-30", 49),
+        "--sweep", "work_years", "-f", dated_ledger, "-o", str(out)]) == 0
+    comparison = json.loads(out.read_text())["comparison"]
+    rows = {r["field"]: r for r in comparison["rows"]}
+    assert rows["financial_liabilities"]["delta"] == "-9000.00"
+    assert rows["financial_liabilities"]["effect"] == "+9000.00"
+    effects = [Decimal(r["effect"]) for r in comparison["rows"]
+               if "effect" in r]
+    assert len(effects) == 6
+    assert sum(effects) == Decimal(rows["economic_net_worth"]["delta"])
+    assert comparison["adds_up"] is True
+    assert "note" not in comparison
+    assert (comparison["base_as_of"], comparison["other_as_of"]) == \
+        ("2025-11-30", "2026-11-30")
+
+
+def test_a_comparison_that_does_not_add_up_says_so(monkeypatch):
+    """As if beans grew a line this script has never heard of."""
+    base = {"as_of": "2026-11-30", "economic_net_worth": "100.00",
+            **{field: "0.00" for field in sensitivity.PARTS}}
+    results = iter([base, {**base, "economic_net_worth": "90.00",
+                           "financial_liabilities": "7.00"}])
+    monkeypatch.setattr(sensitivity, "run", lambda *a, **k: next(results))
+    out = sensitivity.compare("a.md", "b.md", beans="beans", ledger=None,
+                              decimals=2)
+    assert out["adds_up"] is False
+    assert out["unexplained"] == "-3.00"
+    assert "-7.00 of a change of -10.00" in out["note"]
+
+
+@pytest.fixture
+def dated_ledger(tmp_path):
+    """$1,315,000 of net worth at 2026-11-30, and an entry after it. Pay,
+    dividends, rent and loan interest every month for the year before."""
+    from beans.ledger import Ledger
+    from beans.models import AccountType
+    from beans.utils import add_months
+    from tests.conftest import post
+    path = tmp_path / "dated.db"
+    led = Ledger(path, create=True)
+    led.initialize(currency="USD")
+    led.add_account("Liabilities:Mortgage", AccountType.LIABILITY)
+    led.add_account("Expenses:Interest", AccountType.EXPENSE)
+    # $1,273,000, and then $3,500 a month for twelve months.
+    post(led, date(2025, 11, 1), "Opening",
+         ("Assets:Checking", 1_573_000_00), ("Liabilities:Mortgage",
+                                             -300_000_00),
+         ("Equity:Opening Balances", -1_273_000_00))
+    for index in range(12):
+        when = add_months(date(2025, 12, 1), index)
+        post(led, when, "Pay", ("Assets:Checking", 6_000_00),
+             ("Income:Salary", -6_000_00))
+        post(led, when, "Dividends", ("Assets:Checking", 1_000_00),
+             ("Income:Dividends", -1_000_00))
+        post(led, when, "Rent", ("Assets:Checking", -2_000_00),
+             ("Expenses:Housing:Rent", 2_000_00))
+        post(led, when, "Loan payment", ("Assets:Checking", -2_250_00),
+             ("Liabilities:Mortgage", 750_00),
+             ("Expenses:Interest", 1_500_00))
+    post(led, date(2026, 12, 10), "After the as-of date",
+         ("Assets:Checking", 5_000_00), ("Income:Salary", -5_000_00))
+    led.close()
+    return str(path)
+
+
+def _preflight(ledger, tmp_path, *flags):
+    out = tmp_path / "preflight.json"
+    assert econ_preflight.main(["-f", ledger, "-o", str(out), *flags]) == 0
+    return json.loads(out.read_text())
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_economic_preflight_reads_the_ledger_at_the_as_of_date(dated_ledger,
+                                                               tmp_path):
+    report = _preflight(dated_ledger, tmp_path, "--as-of", "2026-11-30")
+    plan = write(tmp_path, "plan.md",
+                 "## Settings\n\n| Field | Value |\n|---|---|\n"
+                 "| as_of | 2026-11-30 |\n| discount_rate | 3% |\n")
+    dated = econ_io.run_json(["economic", "npv", "--file", str(plan)],
+                             ledger=dated_ledger)
+    assert report["as_of"] == dated["as_of"] == "2026-11-30"
+    assert report["accounting_net_worth"] == dated["accounting_net_worth"] \
+        == "1315000.00"
+    assert report["financial_capital"] == dated["financial_capital"]
+    assert report["history"]["last_transaction"] == "2026-11-01"
+    # The later entry is there; it is only out of scope.
+    later = _preflight(dated_ledger, tmp_path, "--as-of", "2026-12-31")
+    assert later["accounting_net_worth"] == "1320000.00"
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_economic_preflight_blocks_a_date_before_the_books_begin(
+        dated_ledger):
+    report = econ_preflight.check(
+        beans="beans", ledger=dated_ledger, lookback=12, work_years=25,
+        live_years=40, as_of=date(2025, 6, 30))
+    assert report["ok"] is False
+    assert "on or before 2025-06-30" in report["blockers"][0]
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_economic_preflight_splits_work_from_investments(dated_ledger,
+                                                         tmp_path):
+    basis = _preflight(dated_ledger, tmp_path, "--as-of", "2026-11-30",
+                       "--lookback", "10")["auto_basis"]
+    assert basis["monthly_income"] == "6000.00"
+    assert basis["monthly_expense"] == "2000.00"
+    assert basis["income_split"]["from_work"] == "6000.00"
+    assert basis["income_split"]["from_investments"] == "1000.00"
+    assert [(row["account"], row["monthly"]) for row in basis["left_out"]] \
+        == [("Income:Dividends", "1000.00"), ("Expenses:Interest", "1500.00")]
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_economic_preflight_questions_interest_without_debt_and_taxes(
+        economic_ledger, tmp_path):
+    """Interest is left out because the debt is counted. If there is no debt
+    in the books, nothing counts it. And tax in spending means gross pay."""
+    from beans.cli import main
+    from beans.utils import add_months
+    when = add_months(date.today(), -2).isoformat()
+    assert main(["-f", economic_ledger, "account", "add",
+                 "Expenses:Interest", "--type", "expense"]) == 0
+    for account in ("Expenses:Interest", "Expenses:Taxes"):
+        assert main(["-f", economic_ledger, "spend", "600", account,
+                     "--date", when]) == 0
+    warnings = _preflight(economic_ledger, tmp_path)["warnings"]
+    assert any("the books hold no debt" in text for text in warnings)
+    assert any("includes Expenses:Taxes" in text for text in warnings)
+
+
+def test_economic_preflight_asks_for_a_newer_beans(monkeypatch):
+    def refuse(argv, **_):
+        raise econ_io.BeansCommandError(
+            argv, 2, "beans: error: unrecognized arguments: --as-of")
+    monkeypatch.setattr(econ_preflight.shutil, "which", lambda _: "beans")
+    monkeypatch.setattr(econ_preflight.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(
+                            a, 0, stdout="beans 1.4.0\n", stderr=""))
+    monkeypatch.setattr(econ_preflight.eio, "run_json", refuse)
+    report = econ_preflight.check(
+        beans="beans", ledger=None, lookback=12, work_years=25,
+        live_years=40, as_of=date(2026, 11, 30))
+    assert report["blockers"] == ["beans 1.4.0 cannot read a position as of "
+                                  "a date: upgrade to beans 1.5.0 or later"]
+
+
+@pytest.mark.skipif(shutil.which("beans") is None,
+                    reason="the `beans` console script is not installed")
+def test_a_plan_can_choose_what_auto_counts(dated_ledger, tmp_path, capsys):
+    source, plan = tmp_path / "a.json", tmp_path / "plan.md"
+    source.write_text(json.dumps({
+        "as_of": "2026-11-30",
+        "settings": {"discount_rate": "3%", "lookback_months": 10,
+                     "include": ["Income:Dividends"],
+                     "exclude": ["Expenses:Housing"]},
+        "lines": {"income": {"mode": "auto"},
+                  "consumption": {"mode": "auto"}}}))
+    assert build_config.main([str(source), "-o", str(plan),
+                              "-f", dated_ledger]) == 0
+    assert "left out of auto: Expenses:Interest, 1500.00 a month " \
+        "(interest on debt)" in capsys.readouterr().err
+    data = econ_io.run_json(["economic", "npv", "--file", str(plan)],
+                            ledger=dated_ledger)
+    assert data["monthly_income_basis"] == "7000.00"
+    assert data["monthly_expense_basis"] == "0.00"
+
+
+@pytest.mark.parametrize("bad", ["Income:Salary", ["Income:A, B"], [""]])
+def test_account_choices_must_fit_in_the_document(bad):
+    with pytest.raises(build_config.InvalidAnswers, match="exclude"):
+        build_config.validate({"settings": {"discount_rate": "3%",
+                                            "exclude": bad}})
 
 
 @pytest.mark.skipif(shutil.which("beans") is None,
@@ -1715,7 +1921,7 @@ def test_sensitivity_compares_two_plans(economic_ledger, tmp_path):
 def test_economic_preflight_reports_projection_leverage(economic_ledger):
     report = econ_preflight.check(
         beans="beans", ledger=economic_ledger, lookback=12, work_years=25,
-        live_years=40, today=date(2026, 9, 4))
+        live_years=40, as_of=date.today())
     assert report["ok"] is True
     assert report["accounting_net_worth"]
     assert report["auto_basis"]["monthly_income"] == "6000.00"
@@ -1733,7 +1939,7 @@ def test_economic_preflight_warns_when_the_horizon_is_not_longer(
         economic_ledger):
     report = econ_preflight.check(
         beans="beans", ledger=economic_ledger, lookback=12, work_years=40,
-        live_years=40, today=date(2026, 9, 4))
+        live_years=40, as_of=date.today())
     assert any("stops spending when they stop earning" in warning
                for warning in report["warnings"])
 

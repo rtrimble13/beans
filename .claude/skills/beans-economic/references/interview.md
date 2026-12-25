@@ -18,6 +18,16 @@ Open with the two numbers from preflight that anchor everything:
 > **$3,150/month**, based on the last 12 months. Accounting net worth is
 > **$63,142**. Everything else we're about to do is assumptions on top of that.
 
+Those figures count pay and living costs. If preflight's `left_out` names
+anything, say so here, because the user may expect a bigger number:
+
+> I've left out $1,000/month of dividends and $1,500 of mortgage interest. The
+> investments and the mortgage are already on the balance sheet, so counting
+> those too would count them twice.
+
+Then read the `counted` accounts with the user. An account whose name does not
+say what it holds, such as `Income:Other`, may need `settings.exclude`.
+
 If the run-rate is drifting (preflight says so), name it now, because it
 changes what "use the run-rate" means:
 
@@ -45,6 +55,13 @@ before then?*
 | "It steps up when I make partner in 2029" | `stream` | three segments |
 | "I'm already retired" | `none` | and say so |
 
+**Then ask:** *Is that after tax?* Human capital is take-home pay, plus anything
+saved from pay for retirement. If the books record pay before tax with the tax as
+an expense, `auto` values both sides; use a `stream` or `scalar` with the
+after-tax amount, and put the tax account in `settings.exclude` if spending stays
+on `auto`. Dividends, interest and rent from property on the balance sheet are not
+pay, whatever the user calls them.
+
 **The follow-up that matters:** an `auto` human capital runs income flat to the
 `work_years` horizon and then stops abruptly. A `stream` with an explicit `0`
 segment at the retirement date says the same thing more honestly and makes the
@@ -66,6 +83,13 @@ inflation for a whole career is unusual, and `build_config.py` asks about it.
 | "Roughly what I spend now" | `auto` | fine for a first pass |
 | "About 70% of now, after the mortgage ends" | `stream` | two segments |
 | "More at first, then less" | `stream` | three segments |
+
+**Then ask:** *Does that include loan or mortgage payments, or tax on your pay?*
+Take both out. The whole debt is already a liability, so neither its principal nor
+its interest is spending, and tax on pay comes off income. Retirement saving is not
+spending either. Property tax and insurance paid with the mortgage are spending:
+keep them. `auto` leaves out interest accounts, but not a payment booked entirely
+to an account such as `Expenses:Housing:Mortgage`.
 
 **Push back once on `auto` over a long horizon.** `auto` with `live_years: 40`
 models someone whose spending never changes for forty years — no mortgage
@@ -138,6 +162,13 @@ The stock `beans economic create-template` has **no section for this line at
 all**; `build_config.py` writes one. It is worth asking about explicitly for
 that reason — it is the line most likely never to have been considered.
 
+**Then ask:** *What tax will be due on your retirement accounts, and on gains you
+have not sold?* Both are on the balance sheet at full value, and part of that
+belongs to the tax authority. Ask for the user's or their tax adviser's estimate,
+and enter it as a `flows` lump sum or a schedule of payments. Do not work out a
+rate for them. If they do not know, or it is small, say in the note that the tax
+is not modelled and why.
+
 `scalar` for a recurring commitment with an end (`years`), `flows` for dated
 one-offs.
 
@@ -155,7 +186,7 @@ pension, and it is far easier to correct now than after the number exists.
 
 ## Settings
 
-Four that need a decision, not a default:
+These need a decision, not a default:
 
 - **`basis`** — `real` unless the user says otherwise. Every rate below, and
   every growth rate on a line, follows it.
@@ -166,6 +197,9 @@ Four that need a decision, not a default:
   `discount_rate_source`.
 - **`live_years`** — a planning horizon, not a life expectancy. Longer is more
   conservative for consumption and less conservative for a pension.
+- **`exclude`** and **`include`** — accounts for `auto` to leave out, or to count
+  although it would not. Needed only when an account's name does not say what it
+  holds, or when the books hold no debt behind the interest.
 - **`inflation`** and **`income_growth`** — these feed only lines on `auto`. On a
   real basis `inflation` is `0%`, whatever inflation is expected to be. On a
   nominal basis both include it, and so does the discount rate.

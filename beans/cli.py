@@ -715,6 +715,8 @@ def _economic_inputs(args, led: Ledger) -> economic.EconomicInputs:
                 "consumption": economic.Component("consumption", "auto"),
             },
         )
+    if args.as_of is not None:
+        inputs.as_of = parse_date(args.as_of)
     if args.rate is not None:
         inputs.discount_rate = parse_percent(args.rate)
     if args.work_years is not None:
@@ -734,6 +736,7 @@ def _economic_inputs(args, led: Ledger) -> economic.EconomicInputs:
         inputs.components["consumption"] = economic.Component(
             "consumption", "scalar",
             amount=parse_amount(args.expense, led.decimals))
+    economic.choose_accounts(led, inputs, args.include, args.exclude)
     for name, value in (("--work-years", inputs.work_years),
                         ("--live-years", inputs.live_years),
                         ("--lookback", inputs.lookback)):
@@ -1567,6 +1570,9 @@ def _add_economic_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--file", dest="file_doc", metavar="PATH",
                         help="markdown config document of assumptions/streams "
                              "(from `economic create-template`)")
+    parser.add_argument("--as-of", metavar="YYYY-MM-DD",
+                        help="value everything as of this date (default: the "
+                             "document's as_of, else today)")
     parser.add_argument("--rate", "-r", metavar="PERCENT",
                         help="annual discount rate percent (default: 3)")
     parser.add_argument("--work-years", type=int, metavar="N",
@@ -1583,6 +1589,15 @@ def _add_economic_args(parser: argparse.ArgumentParser) -> None:
                         help="override the monthly income run-rate")
     parser.add_argument("--expense", metavar="AMOUNT",
                         help="override the monthly consumption run-rate")
+    parser.add_argument("--exclude", action="append", default=[],
+                        metavar="ACCOUNT",
+                        help="leave an account, and any under it, out of the "
+                             "run-rate (repeatable). Investment income and "
+                             "interest on debt are left out by default")
+    parser.add_argument("--include", action="append", default=[],
+                        metavar="ACCOUNT",
+                        help="count an account the run-rate leaves out by "
+                             "default (repeatable)")
     parser.add_argument("--use-budget", action="store_true",
                         help="use budgeted amounts in the run-rate")
     parser.add_argument("--use-recurring", action="store_true",

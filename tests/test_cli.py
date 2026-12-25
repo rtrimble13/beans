@@ -889,6 +889,29 @@ def test_economic_create_template_and_use(capsys, ledger_file, tmp_path):
     assert "ECONOMIC NET PRESENT VALUE" in out
 
 
+def test_economic_as_of_and_account_flags_override_the_document(
+        capsys, ledger_file, tmp_path):
+    for when, amount in (("2026-01-10", "4000"), ("2026-02-10", "9000")):
+        run(capsys, ledger_file, "earn", amount, "Salary", "--date", when)
+        run(capsys, ledger_file, "earn", "50", "Interest", "--date", when)
+    doc = tmp_path / "plan.md"
+    doc.write_text("## Settings\n| discount_rate | 3% |\n"
+                   "| as_of | 2026-03-01 |\n| exclude | Income:Interest |\n\n"
+                   "## Human capital — income\nMode: auto\n")
+
+    def npv(*flags):
+        code, out, _ = run(capsys, ledger_file, "economic", "npv", "--file",
+                           str(doc), "--json", *flags)
+        assert code == 0
+        return json.loads(out)
+
+    assert npv()["accounting_net_worth"] == "13100.00"
+    dated = npv("--as-of", "2026-02-01", "--include", "Income:Interest")
+    assert dated["as_of"] == "2026-02-01"
+    assert dated["accounting_net_worth"] == "4050.00"
+    assert dated["monthly_income_basis"] == "4050.00"
+
+
 def _statement(tmp_path, rows, name="stmt.csv"):
     path = tmp_path / name
     path.write_text("date,description,amount\n" + "\n".join(rows) + "\n")

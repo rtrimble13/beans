@@ -124,6 +124,15 @@ human_capital      1,299,342.20 -> 1,020,007.54  -279,334.66
 other_benefits       320,518.16 ->   440,318.44  +119,800.28
 ```
 
+Every line is listed, debts included. `delta` is the change in the line itself;
+`effect` is what that does to economic net worth, so a debt that falls by $9,000
+has an effect of `+9000.00`. The effects add up to the whole change, and
+`adds_up` confirms it. If it is false, `unexplained` gives the gap: do not brief
+from that comparison.
+
+The two documents may have different dates (`base_as_of` and `other_as_of`).
+Balances then move as well as assumptions, and the comparison covers both.
+
 Five years of retirement costs $159,534 in today's dollars: $279,335 of
 forgone earnings, offset by $119,800 of pension drawn five years earlier.
 

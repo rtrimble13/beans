@@ -1009,6 +1009,7 @@ document (`--file`) for a detailed, versionable plan.
 
 | Flag | Description |
 |---|---|
+| `--as-of DATE` | Value everything as of this date: the position and the run-rates. Default: the document's `as_of`, else today. |
 | `-r, --rate PERCENT` | Annual discount rate. Default: `3` (or the `economic.discount_rate` config value). |
 | `--work-years N` | Human-capital horizon — years of future income to value. Default: 25. |
 | `--live-years N` | Consumption horizon — years of future spending to value. Default: 40. |
@@ -1017,6 +1018,8 @@ document (`--file`) for a detailed, versionable plan.
 | `--lookback N` | Months of history used to estimate the income/expense run-rate. Default: 12. |
 | `--income AMOUNT` | Override the estimated monthly income run-rate. |
 | `--expense AMOUNT` | Override the estimated monthly consumption run-rate. |
+| `--exclude ACCOUNT` | Leave an income or expense account, and any under it, out of the run-rate. Repeatable. |
+| `--include ACCOUNT` | Count an account the run-rate leaves out by default. Repeatable. |
 | `--use-budget` | Fold budgets into the run-rate estimate (as in `forecast`). |
 | `--use-recurring` | Fold scheduled recurring transactions into the run-rate estimate. |
 | `--file PATH` | Read assumptions and cashflow streams from a config document (below). |
@@ -1026,6 +1029,37 @@ Without a `--file`, human capital and future consumption are estimated from your
 recent income and expense **run-rate** (the same engine `forecast` uses),
 projected over the horizons and discounted. A higher discount rate reflects a
 riskier income stream and lowers human capital.
+
+### What the estimate leaves out
+
+Nothing may be counted twice. The balance sheet already holds your investments
+and your debts at their full value, so the estimate leaves out what they pay and
+what they cost:
+
+| Left out | Recognised by |
+|---|---|
+| Investment income | An income account with the word `dividend`, `interest`, `gain` or `investment` (or its plural) in its name, and the ledger's `unrealized_account` |
+| Interest on debt | An expense account with the word `interest` in its name, such as the `Expenses:Interest` that `beans loan pay` posts to |
+
+Both statements list what was left out, under *Estimated from the ledger*, and
+`bs` also lists each account counted. `--json` has the same lists in
+`run_rate_accounts`. **Read them**: the match is on names, so dividends booked to
+`Income:Other` are still counted as pay. Correct that with `--exclude` and
+`--include`:
+
+```
+beans economic bs --exclude Income:Other --include Income:Interest
+```
+
+A parent stands for every account under it, and the longest name wins when two
+apply. If your books hold no such debt, include its interest, because nothing
+else counts it. An amount you give yourself, with `--income`, `--expense` or a
+`scalar` or `stream` line, is used as it is.
+
+Two things no account name can show. If pay is booked before tax, with the tax
+as an expense, the estimate values both; use take-home pay for income and
+exclude the tax. And a loan payment booked entirely as an expense, principal
+included, counts the debt twice; use `beans loan pay`.
 
 ### `create-template` — the config document
 
@@ -1039,7 +1073,8 @@ for scenarios (`base.md`, `optimistic.md`, …) — the document is the audit tr
 of your assumptions, and it never touches your ledger.
 
 The document has a `## Settings` table (discount rate, horizons, growth,
-inflation, `as_of`) and one section per line of the statement — **Human
+inflation, `as_of`, and optionally `exclude` and `include`, each a list of
+accounts separated by commas) and one section per line of the statement — **Human
 capital**, **Future consumption**, **Pension / benefits**, **Expected
 inheritance**, **Bequests / obligations**. Each section has a `Mode:` line:
 
@@ -1051,10 +1086,11 @@ inheritance**, **Bequests / obligations**. Each section has a `Mode:` line:
 | `none` | Exclude the line. |
 
 **Precedence:** an explicit CLI flag overrides the document field, which
-overrides the `auto` estimate.
+overrides the `auto` estimate. `--exclude` and `--include` add to the document's
+lists, and win where both name the same account.
 
-**A back-dated `as_of` sees only its own past.** Set `as_of` to an earlier date,
-such as a quarter end, to restate the economic balance sheet as it stood then.
+**A back-dated `as_of` sees only its own past.** Set `as_of`, or pass `--as-of`,
+with an earlier date, such as a quarter end, to restate the economic balance sheet as it stood then.
 Both the position and the `auto` run-rates are taken as of that date. The
 lookback window ends with the last month *before* the `as_of` month, the same
 way `forecast` treats the month it is run in. Nothing booked after `as_of`

@@ -612,7 +612,9 @@ Human capital and future consumption are estimated from your recent income/expen
 run-rate, projected over the horizons and discounted — or specified precisely in
 a markdown config document, where each input can be a flat amount or a dated
 cashflow stream (e.g. a salary that stops at retirement, a pension that starts
-later, a one-off inheritance). The forward-looking inputs are assumptions and are
+later, a one-off inheritance). The estimate leaves out dividends, interest, gains
+and loan interest, because the investments and the debts are already on the
+balance sheet, and lists what it left out. The forward-looking inputs are assumptions and are
 never posted to your ledger, so the result always reconciles with the accounting
 balance sheet:
 
@@ -930,7 +932,7 @@ what would retiring five years earlier cost me?
 how much could my income fall before the plan fails?
 ```
 
-It reports which assumption moves the answer most, the value at which economic
+It needs beans 1.5.0 or later. It reports which assumption moves the answer most, the value at which economic
 net worth crosses zero (*"negative if work stops before 2039"*), what it did
 not test, and — for a decision question — the scenario delta decomposed by line, which is the cost of
 that decision in today's dollars.

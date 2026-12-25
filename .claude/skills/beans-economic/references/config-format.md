@@ -17,7 +17,9 @@ What you hand `build_config.py`. Everything optional except
     "inflation": "0%",
     "work_years": 25,
     "live_years": 40,
-    "lookback_months": 12
+    "lookback_months": 12,
+    "exclude": ["Income:Other"],
+    "include": []
   },
   "lines": {
     "income": {
@@ -56,6 +58,12 @@ The six `lines` keys are exactly: `income`, `consumption`, `pension`,
 | `scalar` | a flat or growing monthly amount over a horizon | `amount`, optional `growth`, optional `years` |
 | `stream` | a piecewise schedule, **or** dated lump sums | exactly one of `segments` or `flows` |
 | `none` | excluded — modelled as zero | nothing, but give a `note` |
+
+An `auto` line leaves out investment income and interest on debt, which are
+already on the balance sheet. `settings.exclude` leaves out more accounts, and
+`settings.include` counts ones it would leave out. Each is a list of account
+names, a parent covers the accounts under it, and an unknown name is refused.
+`build_config.py` prints what was left out.
 
 `auto` on any line but income or consumption is refused, with the reason: there
 is nothing in the books to estimate a pension from.

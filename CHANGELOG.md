@@ -4,6 +4,20 @@ Every release of `beans` (published on PyPI as `beans-ledger`), newest first. Th
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
+### Fixed
+
+- `beans economic bs` and `npv` no longer count investment income or loan interest twice. A line on `auto` now leaves out dividends, interest, and realized and unrealized gains, because the investments are already an asset, and interest on debt, because the debt is already a liability. **Results estimated from a ledger with any of these accounts will move**: human capital falls by the value of the investment income, and future consumption falls by the value of the interest. The run-rates `create-template` fills in move the same way. A line with an amount or a schedule of its own is unchanged.
+- The `beans-economic` skill's preflight reads net worth and the run-rates at its `--as-of` date. It read them as of today. It now needs this version of `beans`.
+- The `beans-economic` skill's scenario comparison includes debts, and says whether its lines add up to the change in economic net worth.
+
+### Added
+
+- `beans economic bs` and `npv` list the accounts an estimate left out and why, and `bs` lists the ones it counted. The `--json` output gains `run_rate_accounts`.
+- `--exclude ACCOUNT` and `--include ACCOUNT` on `beans economic bs` and `npv`, and `exclude` and `include` in a config document's Settings, choose which accounts an estimate counts.
+- `--as-of DATE` on `beans economic bs` and `npv`, which overrides the document's `as_of`.
+
 ## [1.4.0] - 2026-12-13
 
 ### Added

@@ -93,7 +93,10 @@ The assumptions are yours to set:
 - `--growth` and `--inflation` grow income and spending each year.
 
 Leave off `--income`/`--expense` entirely and `beans` estimates them from your
-ledger's recent run-rate — the same engine behind `forecast`.
+ledger's recent run-rate — the same engine behind `forecast`. The estimate counts
+pay and living costs. It leaves out dividends, interest, gains and loan interest,
+because the investments and the loans are already on the balance sheet, and it
+lists what it left out.
 
 `beans economic npv` prints just the bottom line and the pieces behind it, handy
 for tracking the number over time.
