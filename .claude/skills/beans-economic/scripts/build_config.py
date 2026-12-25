@@ -49,6 +49,9 @@ REQUIRED_SETTINGS = ("discount_rate",)
 RATE_SETTINGS = {"discount_rate": False, "income_growth": True,
                  "inflation": True}
 INT_SETTINGS = ("work_years", "live_years", "lookback_months")
+# An end date in place of a number of years. A date stays put when the plan is
+# rolled forward, which a number of years does not.
+END_DATES = {"work_until": "work_years", "live_until": "live_years"}
 # Accounts an `auto` line leaves out, or counts although beans would not.
 ACCOUNT_SETTINGS = ("exclude", "include")
 
@@ -74,7 +77,7 @@ class InvalidAnswers(Exception):
 
 def _clean(text) -> str:
     """Notes go into the document body; a pipe would be read as a table."""
-    return str(text).replace("|", "/").strip()
+    return " ".join(str(text).replace("|", "/").split())
 
 
 def _date(value, field: str) -> date:
@@ -89,6 +92,40 @@ def _amount(value, field: str) -> str:
         return eio.money_str(eio.dec(value))
     except Exception:
         raise InvalidAnswers(f"{field}: {value!r} is not an amount")
+
+
+def _segments(segments, where: str) -> list[dict]:
+    """A monthly schedule, checked and in date order."""
+    rows = []
+    for index, seg in enumerate(segments):
+        rows.append({
+            "from": _date(seg.get("from"), f"{where}[{index}].from"),
+            "amount": _amount(seg.get("amount", 0), f"{where}[{index}].amount"),
+            "growth": eio.parse_rate(seg.get("growth", "0%"),
+                                     field=f"{where}[{index}].growth",
+                                     allow_negative=True),
+        })
+    for earlier, later in zip(rows, rows[1:]):
+        if later["from"] <= earlier["from"]:
+            raise InvalidAnswers(
+                f"{where}: stream dates must strictly ascend "
+                f"({earlier['from']} then {later['from']})")
+    return rows
+
+
+def _people(people, where: str) -> dict[str, list[dict]]:
+    """One schedule for each name."""
+    if not isinstance(people, dict):
+        raise InvalidAnswers(f"{where} must give each name its schedule")
+    out = {}
+    for name, segments in people.items():
+        if not _clean(name) or _clean(name) != name:
+            raise InvalidAnswers(f"{where}: {name!r} cannot be written as a "
+                                 "name (no blanks at the ends, and no pipes)")
+        if not segments:
+            raise InvalidAnswers(f"{where}.{name} has no schedule")
+        out[name] = _segments(segments, f"{where}.{name}")
+    return out
 
 
 def validate(answers: dict) -> dict:
@@ -111,6 +148,14 @@ def validate(answers: dict) -> dict:
     for key, signed in RATE_SETTINGS.items():
         rates[key] = eio.parse_rate(settings[key], field=f"settings.{key}",
                                     allow_negative=signed)
+    ends = {}
+    for key, years in END_DATES.items():
+        if not settings.get(key):
+            continue
+        if (answers.get("settings") or {}).get(years) is not None:
+            raise InvalidAnswers(f"settings.{key} and settings.{years} say "
+                                 "the same thing two ways: give one")
+        ends[key] = _date(settings[key], f"settings.{key}")
     ints = {}
     for key in INT_SETTINGS:
         try:
@@ -136,6 +181,9 @@ def validate(answers: dict) -> dict:
 
     as_of = (_date(answers["as_of"], "as_of") if answers.get("as_of")
              else date.today())
+    if ends.get("live_until", date.max) <= as_of:
+        raise InvalidAnswers(f"settings.live_until ({ends['live_until']}) is "
+                             f"not after as_of ({as_of})")
 
     lines = answers.get("lines") or {}
     unknown = set(lines) - set(LINES)
@@ -160,7 +208,17 @@ def validate(answers: dict) -> dict:
                 f"{' and '.join(AUTO_KINDS)} — nothing in the ledger "
                 "estimates this line. Use scalar, stream, or none.")
         entry = {"mode": mode, "note": _clean(spec.get("note", "")),
-                 "growth_reason": _clean(spec.get("growth_reason", ""))}
+                 "growth_reason": _clean(spec.get("growth_reason", "")),
+                 "premium": Decimal(0),
+                 "premium_reason": _clean(spec.get("premium_reason", ""))}
+        if spec.get("discount_premium") and mode != "none":
+            entry["premium"] = eio.parse_rate(
+                spec["discount_premium"], allow_negative=True,
+                field=f"lines.{kind}.discount_premium")
+            if rates["discount_rate"] + entry["premium"] < 0:
+                raise InvalidAnswers(
+                    f"lines.{kind}.discount_premium takes the discount rate "
+                    "below zero")
 
         if mode == "scalar":
             if spec.get("amount") is None:
@@ -186,30 +244,17 @@ def validate(answers: dict) -> dict:
 
         elif mode == "stream":
             segments, flows = spec.get("segments"), spec.get("flows")
-            if bool(segments) == bool(flows):
+            people = spec.get("people")
+            if sum(map(bool, (segments, people, flows))) != 1:
                 raise InvalidAnswers(
                     f"lines.{kind}: stream needs exactly one of `segments` (a "
-                    "monthly schedule) or `flows` (dated lump sums)")
+                    "monthly schedule), `people` (one for each name) or "
+                    "`flows` (dated lump sums)")
             if segments:
-                rows = []
-                for index, seg in enumerate(segments):
-                    rows.append({
-                        "from": _date(seg.get("from"),
-                                      f"lines.{kind}.segments[{index}].from"),
-                        "amount": _amount(
-                            seg.get("amount", 0),
-                            f"lines.{kind}.segments[{index}].amount"),
-                        "growth": eio.parse_rate(
-                            seg.get("growth", "0%"),
-                            field=f"lines.{kind}.segments[{index}].growth",
-                            allow_negative=True),
-                    })
-                for earlier, later in zip(rows, rows[1:]):
-                    if later["from"] <= earlier["from"]:
-                        raise InvalidAnswers(
-                            f"lines.{kind}: stream dates must strictly "
-                            f"ascend ({earlier['from']} then {later['from']})")
-                entry["segments"] = rows
+                entry["segments"] = _segments(segments,
+                                              f"lines.{kind}.segments")
+            elif people:
+                entry["people"] = _people(people, f"lines.{kind}.people")
             else:
                 entry["flows"] = [
                     {"date": _date(flow.get("date"),
@@ -221,7 +266,9 @@ def validate(answers: dict) -> dict:
         resolved[kind] = entry
 
     spec = {"as_of": as_of, "rates": rates, "ints": ints, "lines": resolved,
-            "accounts": accounts,
+            "accounts": accounts, "ends": ends,
+            "horizon_note": _clean(settings.get("horizon_note") or ""),
+            "scenario": _clean(answers.get("scenario") or ""),
             "basis": basis, "basis_stated": bool(stated),
             "discount_rate_source": _clean(
                 settings.get("discount_rate_source") or ""),
@@ -234,7 +281,10 @@ def _growths(line: dict) -> list[Decimal]:
     """The growth rates that act on money: a zero row grows nothing."""
     if line["mode"] == "scalar":
         return [line["growth"]]
-    return [row["growth"] for row in line.get("segments", [])
+    rows = [*line.get("segments", []),
+            *(row for part in line.get("people", {}).values()
+              for row in part)]
+    return [row["growth"] for row in rows
             if eio.dec(row["amount"]) != 0]
 
 
@@ -307,12 +357,15 @@ def render(spec: dict) -> str:
         "     your ledger; only Financial Capital comes from the books.",
         f"     Re-run with:  beans economic bs --file <this file>  -->",
         "",
+        *([f"Scenario: {spec['scenario']}", ""] if spec["scenario"] else []),
         f"Basis: {spec['basis']} — {BASES[spec['basis']]}.",
         "",
         f"Discount rate: {eio.rate_str(rates['discount_rate'])}, "
         f"{spec['discount_rate_source'] or 'source not given'}."
         + (f" {spec['rate_reason']}" if spec["rate_reason"] else ""),
         "",
+        *([f"Horizon: {spec['horizon_note']}", ""] if spec["horizon_note"]
+          else []),
         "## Settings",
         "",
         "| Field | Value |",
@@ -320,8 +373,9 @@ def render(spec: dict) -> str:
         f"| as_of | {spec['as_of'].isoformat()} |",
         f"| discount_rate | {eio.rate_str(rates['discount_rate'])} |",
         f"| lookback_months | {ints['lookback_months']} |",
-        f"| work_years | {ints['work_years']} |",
-        f"| live_years | {ints['live_years']} |",
+        *(f"| {until} | {spec['ends'][until].isoformat()} |"
+          if until in spec["ends"] else f"| {years} | {ints[years]} |"
+          for until, years in END_DATES.items()),
         f"| income_growth | {eio.rate_str(rates['income_growth'])} |",
         f"| inflation | {eio.rate_str(rates['inflation'])} |",
         *(f"| {key} | {', '.join(names)} |"
@@ -347,11 +401,20 @@ def render(spec: dict) -> str:
             out += [line["note"], ""]
         if line["growth_reason"]:
             out += [f"Growth: {line['growth_reason']}", ""]
+        if line["premium_reason"]:
+            out += [f"Premium: {line['premium_reason']}", ""]
         out += [f"Mode: {line['mode']}", ""]
+        if line["premium"]:
+            out += [f"Discount premium: {eio.rate_str(line['premium'], 4)}",
+                    ""]
 
         if line["mode"] == "scalar":
-            years = line["years"] if line["years"] is not None else (
-                ints["work_years"] if kind == "income" else ints["live_years"])
+            until, years = (("work_until", "work_years") if kind == "income"
+                            else ("live_until", "live_years"))
+            if line["years"] is not None:
+                years = line["years"]
+            else:                      # blank: the line runs to the end date
+                years = "" if until in spec["ends"] else ints[years]
             out += ["| Amount (monthly) | Growth | Years |",
                     "|---|---|---|",
                     f"| {line['amount']} | {eio.rate_str(line['growth'])} "
@@ -362,6 +425,13 @@ def render(spec: dict) -> str:
             out += [f"| {row['from'].isoformat()} | {row['amount']} "
                     f"| {eio.rate_str(row['growth'])} |"
                     for row in line["segments"]]
+            out += [""]
+        elif line["mode"] == "stream" and line.get("people"):
+            out += ["| Person | From (date) | Amount (monthly) | Growth |",
+                    "|---|---|---|---|"]
+            out += [f"| {name} | {row['from'].isoformat()} | {row['amount']} "
+                    f"| {eio.rate_str(row['growth'])} |"
+                    for name, rows in line["people"].items() for row in rows]
             out += [""]
         elif line["mode"] == "stream":
             # A lump-sum table must NOT carry a Growth column — that is how
@@ -379,8 +449,7 @@ def validate_against_beans(text: str, *, beans: str, ledger: str | None):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as fh:
             fh.write(text)
-        return eio.run_json(["economic", "npv", "--file", path],
-                            beans=beans, ledger=ledger)
+        return eio.run_plan(path, beans=beans, ledger=ledger)
     finally:
         os.unlink(path)
 
@@ -433,8 +502,9 @@ def main(argv: list[str] | None = None) -> int:
                                             ledger=args.ledger)
         except eio.BeansCommandError as exc:
             print("error: beans refused the document this produced. Unless "
-                  "it names an account in settings.exclude or include, that "
-                  "is a bug in the skill, not in your answers.",
+                  "it names an account in settings.exclude or include, or "
+                  "beans is too old, that is a bug in the skill, not in your "
+                  "answers.",
                   file=sys.stderr)
             print(f"  {exc.stderr}", file=sys.stderr)
             return 1

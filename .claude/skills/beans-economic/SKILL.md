@@ -10,7 +10,9 @@ description: >-
   obligations), writes a validated `beans economic` config document from the
   answers, then reports what the answer actually depends on: which assumption
   moves it most, whether it is monotonic, and the income, spending or retirement
-  date at which economic net worth crosses zero. Read-only against the ledger — the
+  date at which economic net worth crosses zero. Also runs a standard set of
+  scenarios, rolls last year's plan forward and explains the change, checks the
+  books against portable's holdings, and writes the result as a report. Read-only against the ledger — the
   forward-looking inputs are assumptions and are never posted. Not for ordinary
   reporting (that is `beans report` and the beans-report skill), not for
   importing statements (beans-import), and not for simply narrating one economic
@@ -80,8 +82,9 @@ Non-negotiable. If one conflicts with what you were asked, say so and stop.
    **And they share one basis.** Real or nominal, never both. If
    `build_config.py` prints a basis warning, ask the user and either correct
    the rate or record their reason. Never brief with one unanswered.
-7. **Never overwrite an existing config document.** It is somebody's plan.
-   Write a new file and say why.
+7. **Never overwrite an existing document, result or report.** It is somebody's
+   plan. Write a new file and say why. The scripts refuse to; do not delete or
+   move a file to get past that without asking.
 8. **Never write to the ledger**, and never run `beans economic create-template`
    — this skill writes its own config from answers the user gave, and
    `create-template` would clobber a plan.
@@ -97,7 +100,7 @@ cd .claude/skills/beans-economic/scripts
 ./preflight.py --as-of 2026-11-30               # a month-end prepared later
 ```
 
-Needs beans 1.5.0 or later. Use the same `as_of` here and in the document, so
+Needs beans 1.6.0 or later. Use the same `as_of` here and in the document, so
 that both read the same net worth.
 
 Read, and carry forward: **accounting net worth** (the one figure that is not an
@@ -115,6 +118,10 @@ dividends booked to `Income:Other` still count as pay. Fix that with
 
 Exit status 1 is a blocker (no beans, unreadable ledger, no transactions).
 Warnings are not blockers but every one belongs in the briefing.
+
+**If portable holds the record** of an investment account, compare the two
+before valuing anything: `check_holdings.py`, in `references/report.md`. It
+posts nothing. Show the user any difference and let them settle it.
 
 ## Phase 1 — Elicit, or ingest
 
@@ -134,6 +141,9 @@ user. Work the agenda in `references/interview.md`; the short form is:
 they brought onto the six lines, and **report the gaps rather than defaulting
 them**. A line they did not mention is `Mode: none`, and you say so — silence
 must never become a modelling choice on someone's behalf.
+
+**Two earners are two schedules**, under `people`. Prefer end dates
+(`live_until`) to numbers of years.
 
 Two answers deserve pushing back on, gently, every time:
 
@@ -192,7 +202,7 @@ is meant to be read, kept, and diffed later.
 ./sensitivity.py --file plan.md --compare retire-early.md -f ~/.beans/ledger.db
 ```
 
-Roughly sixty read-only runs, about ten seconds. A line written as a schedule
+Roughly sixty-five read-only runs, about ten seconds. A line written as a schedule
 is varied in a temporary copy of the document: its amounts by 10% and 20%, its
 growth by half a point and one point, and the date work stops by five and ten
 years. The plan itself is never changed. It returns:
@@ -207,7 +217,7 @@ years. The plan itself is never changed. It returns:
 - **`not_tested`** — what the sweeps say nothing about. **Always read it with
   `sign_flips`**: an empty list of flips means nothing *that was tested* takes
   the plan negative. Losing an earner changes three lines at once and is never
-  covered by a sweep.
+  covered by a sweep; the scenarios below cover it.
 - **`inert`** — assumptions the config pins, so the global setting does
   nothing. A `stream` schedule carries its own growth and its own end date, so
   sweeping `income_growth` on such a plan moves nothing. The schedule's own
@@ -222,6 +232,28 @@ years. The plan itself is never changed. It returns:
   the decision in today's dollars, which is what the user actually asked. Each
   line's `effect` is signed as it moves economic net worth, and they add up to
   the whole change. If `adds_up` is false, stop: do not brief from it.
+
+### The standard scenarios
+
+```sh
+./scenarios.py answers.json -o ebs/ebs-2026-11-30 -f ~/.beans/ledger.db
+```
+
+One answers file gives the base case, a document for each scenario and one
+table: lower income, an early stop, higher spending, the loss of each earner,
+lower benefits, a longer life, and a lower and higher discount rate. Run them
+when the user wants a full review, a written report, or to know what a shock
+would do. `references/scenarios.md` has the sizes and the facts to ask for.
+
+**A scenario that needs a fact nobody gave is listed as not run.** Ask for the
+fact. Never fill it in, and name every scenario that did not run.
+
+### Updating last year's plan
+
+`roll_forward.py roll` carries it to the new date with the same end date, and
+`explain` splits the change into time and balances, the market's rate, and the
+client's own facts. Never change `as_of` by hand to do this: a number of years
+would then end later. See `references/scenarios.md`.
 
 ## Phase 4 — Brief
 
@@ -261,6 +293,13 @@ Rules for the prose:
   the scenario delta, not the level — and say plainly that the delta inherits
   every assumption both scenarios share.
 
+### Writing it as a report
+
+When the user wants a document to keep or send, run `ebs_report.py`, described
+in `references/report.md`. It takes every figure from the tools' output and
+refuses one typed into its notes. It says "Draft" until somebody has reviewed
+it. Never enter a reviewer who has not.
+
 ### Keeping the plan
 
 Config documents are meant to accumulate: `base.md`, `retire-early.md`,
@@ -276,6 +315,12 @@ pension and an expected inheritance.
   six headings, and the traps (ambiguous rates, lump sums vs schedules).
 - `references/sensitivity.md` — how to read the sweeps, why the discount rate
   is non-monotonic, and what to do about inert parameters.
-- `scripts/preflight.py`, `scripts/build_config.py`, `scripts/sensitivity.py` —
-  all take `--help`. `scripts/plan_doc.py` changes one thing in a copy of a
-  plan for the sweeps. Covered by `tests/test_skill_scripts.py`.
+- `references/scenarios.md` — the standard scenarios, the facts each needs, and
+  carrying a plan to a new year.
+- `references/report.md` — the written report and its notes, and the check
+  against portable.
+- `scripts/`: `preflight.py`, `build_config.py`, `sensitivity.py`,
+  `scenarios.py`, `roll_forward.py`, `check_holdings.py` and `ebs_report.py` all
+  take `--help`. `plan_doc.py` changes one thing in a copy of a plan, and
+  `econ_io.py` is the only way any of them runs beans. Covered by
+  `tests/test_skill_scripts.py` and `tests/test_economic_procedures.py`.

@@ -494,3 +494,139 @@ def test_config_auto_rejected_for_non_runrate_kind(led):
             "## Pension / benefits\nMode: auto\n")
     with pytest.raises(BeansError, match="auto"):
         economic.parse_config(text, led)
+
+
+# -- a rate, an end date and a schedule of one's own --------------------------
+
+COUPLE = """## Settings
+| as_of | 2026-11-30 |
+| discount_rate | 2.5% |
+| work_years | 20 |
+| live_years | 52 |
+## Human capital
+Mode: stream
+| Person | From (date) | Amount | Growth |
+|---|---|---|---|
+| Alex | 2026-12-01 | 7500 | 1% |
+| Alex | 2046-12-01 | 0 | 0% |
+| Sam | 2026-12-01 | 5000 | 1% |
+| Sam | 2046-12-01 | 0 | 0% |
+## Future consumption
+Mode: scalar
+| Amount | Growth |
+|---|---|
+| 8000 | 0% |
+"""
+ONE_SCHEDULE = COUPLE.replace(
+    "| Sam | 2026-12-01 | 5000 | 1% |\n| Sam | 2046-12-01 | 0 | 0% |\n",
+    "").replace("7500", "12500")
+
+
+def _value(led, text):
+    return economic.economic_balance_sheet(led,
+                                           economic.parse_config(text, led))
+
+
+def test_a_line_holds_a_schedule_for_each_person(led):
+    both, one = _value(led, COUPLE), _value(led, ONE_SCHEDULE)
+    parts = both["by_person"]["income"]
+    assert list(parts) == ["Alex", "Sam"]
+    assert sum(parts.values()) == both["human_capital"]
+    # Two schedules, each rounded once, against the same pay in one.
+    assert abs(both["human_capital"] - one["human_capital"]) <= 1
+    text = economic.render_economic_balance_sheet(both, 2, "$")
+    assert "    of which Sam" in text
+
+
+def test_an_unnamed_schedule_reads_as_before(led):
+    text = ONE_SCHEDULE.replace("| Person ", "").replace("| Alex ", "") \
+        .replace("|---|---|---|---|", "|---|---|---|")
+    assert "Person" not in text
+    data = _value(led, text)
+    assert data["human_capital"] == _value(led, ONE_SCHEDULE)["human_capital"]
+    assert data["by_person"] == {}
+
+
+def test_dates_ascend_for_each_person_and_every_row_is_named(led):
+    with pytest.raises(BeansError, match="ascending for Sam"):
+        economic.parse_config(COUPLE.replace(
+            "| Sam | 2046-12-01", "| Sam | 2026-11-01"), led)
+    with pytest.raises(BeansError, match="needs a name"):
+        economic.parse_config(COUPLE.replace("| Sam | 2046", "|  | 2046"),
+                              led)
+
+
+def test_a_premium_changes_one_line_and_every_rate_is_printed(led):
+    base = _value(led, COUPLE)
+    text = COUPLE.replace("Mode: stream\n",
+                          "Mode: stream\nDiscount premium: 2.5%\n", 1)
+    data = _value(led, text)
+    assert data["human_capital"] < base["human_capital"]
+    assert data["future_consumption"] == base["future_consumption"]
+    assert data["line_rates_pct"] == {"income": 5.0, "consumption": 2.5}
+    assert "Discount 2.5% (income 5.0%)" in \
+        economic.render_economic_npv(data, 2, "$")
+    # The same as valuing that line alone at the higher rate.
+    assert data["human_capital"] == _value(led, COUPLE.replace(
+        "| discount_rate | 2.5% |", "| discount_rate | 5% |"))["human_capital"]
+    # Without one, one rate is printed.
+    assert "(" not in economic._basis_line(base)
+    with pytest.raises(BeansError, match="negative"):
+        _value(led, text.replace("premium: 2.5%", "premium: -3%"))
+    # A premium that cannot be read is an error, and never no premium.
+    for typo in ("2.5 percent", "", "two"):
+        with pytest.raises(BeansError, match="invalid percentage"):
+            _value(led, text.replace("premium: 2.5%", f"premium: {typo}"))
+
+
+def test_a_quarter_point_rate_is_printed_in_full(led):
+    data = _value(led, COUPLE.replace("2.5%", "2.25%"))
+    assert "Discount 2.25% |" in economic._basis_line(data)
+
+
+DATED = COUPLE.replace("| work_years | 20 |", "| work_until | 2046-11-30 |") \
+    .replace("| live_years | 52 |", "| live_until | 2078-11-30 |")
+
+
+def test_an_end_date_is_the_same_horizon_and_stays_put(led):
+    years, dated = _value(led, COUPLE), _value(led, DATED)
+    for key in ("human_capital", "future_consumption", "live_months",
+                "live_until"):
+        assert years[key] == dated[key]
+    later = [economic.parse_config(text, led) for text in (COUPLE, DATED)]
+    for inputs in later:
+        inputs.as_of = date(2027, 11, 30)
+    counted, fixed = (economic.economic_balance_sheet(led, i) for i in later)
+    assert counted["live_months"] == 52 * 12
+    assert fixed["live_months"] == 51 * 12
+    assert fixed["live_until"] == date(2078, 11, 30)
+    assert fixed["future_consumption"] == economic.pv_annuity(
+        800000, Decimal("0.025"), 51 * 12)
+
+
+@pytest.mark.parametrize("as_of,months", [
+    (date(2026, 11, 30), 624), (date(2026, 12, 31), 623),
+    (date(2027, 2, 28), 621), (date(2027, 1, 31), 622)])
+def test_a_horizon_counts_month_ends_of_any_length(led, as_of, months):
+    inputs = economic.parse_config(DATED, led)
+    inputs.as_of = as_of
+    data = economic.economic_balance_sheet(led, inputs)
+    assert data["live_months"] == months
+    # A schedule and an annuity over the same horizon agree.
+    inputs.components["consumption"] = Component(
+        "consumption", "stream", segments=[Segment(as_of, 800000)])
+    assert economic.economic_balance_sheet(led, inputs)[
+        "future_consumption"] == data["future_consumption"]
+
+
+def test_an_end_date_conflicts_with_a_number_of_years_and_the_past(led):
+    with pytest.raises(BeansError, match="both live_years and live_until"):
+        economic.parse_config(DATED.replace(
+            "| live_until", "| live_years | 52 |\n| live_until"), led)
+    with pytest.raises(BeansError, match="not after the as-of date"):
+        _value(led, DATED.replace("2078-11-30", "2026-11-30"))
+    # Work may be over: that is a fact, not a mistake.
+    text = DATED.replace("| Alex | 2046-12-01 | 0 | 0% |\n", "").replace(
+        "| Sam | 2046-12-01 | 0 | 0% |\n", "")
+    assert _value(led, text.replace("2046-11-30", "2025-01-01"))[
+        "human_capital"] == 0

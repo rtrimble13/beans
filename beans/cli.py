@@ -719,23 +719,36 @@ def _economic_inputs(args, led: Ledger) -> economic.EconomicInputs:
         inputs.as_of = parse_date(args.as_of)
     if args.rate is not None:
         inputs.discount_rate = parse_percent(args.rate)
-    if args.work_years is not None:
-        inputs.work_years = args.work_years
-    if args.live_years is not None:
-        inputs.live_years = args.live_years
+    for name in ("work", "live"):
+        years = getattr(args, f"{name}_years")
+        until = getattr(args, f"{name}_until")
+        if years is not None and until is not None:
+            raise BeansError(f"--{name}-years and --{name}-until say the same "
+                             "thing two ways: give one")
+        if years is not None:
+            setattr(inputs, f"{name}_years", years)
+            setattr(inputs, f"{name}_until", None)
+        if until is not None:
+            setattr(inputs, f"{name}_until", parse_date(until))
     if args.growth is not None:
         inputs.income_growth = parse_percent(args.growth, allow_negative=True)
     if args.inflation is not None:
         inputs.inflation = parse_percent(args.inflation, allow_negative=True)
     if args.lookback is not None:
         inputs.lookback = args.lookback
-    if args.income is not None:
-        inputs.components["income"] = economic.Component(
-            "income", "scalar", amount=parse_amount(args.income, led.decimals))
-    if args.expense is not None:
-        inputs.components["consumption"] = economic.Component(
-            "consumption", "scalar",
-            amount=parse_amount(args.expense, led.decimals))
+    for kind, amount in (("income", args.income),
+                         ("consumption", args.expense)):
+        if amount is None:
+            continue
+        line = inputs.components.get(kind, economic.Component(kind))
+        # A new amount leaves the line's own rate as it was.
+        inputs.components[kind] = economic.Component(
+            kind, "scalar", amount=parse_amount(amount, led.decimals),
+            premium=line.premium)
+    if args.income_premium is not None:
+        inputs.components.setdefault(
+            "income", economic.Component("income")).premium = parse_percent(
+                args.income_premium, allow_negative=True)
     economic.choose_accounts(led, inputs, args.include, args.exclude)
     for name, value in (("--work-years", inputs.work_years),
                         ("--live-years", inputs.live_years),
@@ -1579,6 +1592,15 @@ def _add_economic_args(parser: argparse.ArgumentParser) -> None:
                         help="human-capital horizon in years (default: 25)")
     parser.add_argument("--live-years", type=int, metavar="N",
                         help="consumption horizon in years (default: 40)")
+    parser.add_argument("--work-until", metavar="YYYY-MM-DD",
+                        help="end the human-capital horizon on a date, in "
+                             "place of --work-years")
+    parser.add_argument("--live-until", metavar="YYYY-MM-DD",
+                        help="end the consumption horizon on a date, in "
+                             "place of --live-years")
+    parser.add_argument("--income-premium", metavar="PERCENT",
+                        help="points added to the discount rate for income "
+                             "alone (default: 0)")
     parser.add_argument("--growth", metavar="PERCENT",
                         help="annual income growth percent (default: 0)")
     parser.add_argument("--inflation", metavar="PERCENT",

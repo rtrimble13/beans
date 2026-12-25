@@ -56,7 +56,7 @@ The six `lines` keys are exactly: `income`, `consumption`, `pension`,
 |---|---|---|
 | `auto` | estimate from the ledger run-rate | nothing — **only valid for `income` and `consumption`** |
 | `scalar` | a flat or growing monthly amount over a horizon | `amount`, optional `growth`, optional `years` |
-| `stream` | a piecewise schedule, **or** dated lump sums | exactly one of `segments` or `flows` |
+| `stream` | a piecewise schedule, one for each person, **or** dated lump sums | exactly one of `segments`, `people` or `flows` |
 | `none` | excluded — modelled as zero | nothing, but give a `note` |
 
 An `auto` line leaves out investment income and interest on debt, which are
@@ -75,12 +75,55 @@ This is the distinction that is easy to get wrong, so the script enforces it.
 - **`segments`** — a *monthly* schedule. Each entry's amount prevails from its
   date until the next entry's date. Dates must strictly ascend. A final segment
   of `0` is how you stop a stream (retirement).
+- **`people`** — a `segments` schedule for each name; see below.
 - **`flows`** — *one-off* dated lump sums. An inheritance received, tuition
   paid, a settlement.
 
 Under the hood the difference is a column: beans reads a table with a `Growth`
 column as a monthly schedule and one without as lump sums. `build_config.py`
 emits the right shape, which is most of why it exists.
+
+## A schedule for each person
+
+`people` gives a line one monthly schedule for each name, in place of
+`segments`. The line is their sum, and every result shows each person's part.
+
+```json
+"income": {"mode": "stream", "people": {
+  "Alex": [{"from": "2026-12-01", "amount": "7500", "growth": "1%"},
+           {"from": "2046-12-01", "amount": "0"}],
+  "Sam":  [{"from": "2026-12-01", "amount": "5000", "growth": "1%"},
+           {"from": "2048-06-01", "amount": "0"}]}}
+```
+
+Dates ascend for each name. In the document it is the same table with a `Person`
+column. A name can be anything that tells two schedules apart, such as
+`Social Security` and `Company pension` on the pension line. `scenarios.py` needs
+it to test the loss of one earner.
+
+## End dates
+
+`work_until` and `live_until` are dates that do the work of `work_years` and
+`live_years`. Give one or the other. Prefer a date: a number of years counts from
+`as_of`, so a plan carried to next year with the same number runs a year longer.
+`horizon_note` says why the horizon ends when it does.
+
+## A line with its own rate
+
+`discount_premium` on a line adds points to the discount rate for that line
+alone, and `premium_reason` records why. It is for income that is less certain
+than the rest of the plan:
+
+```json
+"income": {"mode": "auto", "discount_premium": "2.5%",
+           "premium_reason": "Most of it is commission."}
+```
+
+It is a premium and not a rate of its own, so `--rate` and the discount-rate
+sweep move every line and keep the gap. Raising `discount_rate` instead would
+shrink future spending too. Every result prints each rate used. Leave it out
+unless the user has a reason: `lower_income` in the scenarios tests risky pay in
+a way that is easier to explain.
 
 ## Rates
 
@@ -114,6 +157,11 @@ and a warning says so. The document states the basis in its first lines, and
 Each may be right. The answer is a corrected rate, or the reason: `growth_reason`
 on the line, or `rate_reason` in the settings for the discount rate. Reasons are
 written into the document, and so is any warning left unanswered.
+
+## Standard scenarios
+
+A top-level `scenarios` object is read by `scenarios.py` and is described in
+`scenarios.md`. `build_config.py` ignores it.
 
 ## The document it writes
 

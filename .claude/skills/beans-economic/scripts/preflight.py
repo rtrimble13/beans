@@ -11,7 +11,7 @@ to carry, not a detail.
 So this runs first and reports the provenance: what `auto` would use and what
 it leaves out, how much history stands behind it, whether the run-rate is stable
 or drifting, and which defaults are in force. Everything is read as of one date,
-so entries dated after it change nothing. Read-only. Needs beans 1.5.0 or later.
+so entries dated after it change nothing. Read-only. Needs beans 1.6.0 or later.
 
     ./preflight.py
     ./preflight.py --as-of 2026-11-30
@@ -25,7 +25,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -72,6 +71,11 @@ def auto_basis(base: dict, lookback: int, decimals: int) -> dict:
     }
 
 
+def _too_old(version: str | None) -> str:
+    return (f"{version or 'this beans'} is too old for this skill: upgrade to "
+            f"beans {eio.NEEDS_BEANS} or later")
+
+
 def check(*, beans: str, ledger: str | None, lookback: int, work_years: int,
           live_years: int, as_of: date) -> dict:
     warnings: list[str] = []
@@ -88,12 +92,7 @@ def check(*, beans: str, ledger: str | None, lookback: int, work_years: int,
                         "--beans")
         return {**report, "blockers": blockers, "warnings": warnings,
                 "ok": False}
-    try:
-        report["version"] = subprocess.run(
-            [beans, "--version"], capture_output=True, text=True,
-        ).stdout.strip() or None
-    except OSError:                                     # pragma: no cover
-        report["version"] = None
+    report["version"] = eio.version(beans)
 
     meta = eio.read_config_meta(beans, ledger)
     report.update(currency=meta["currency"], decimals=meta["decimals"])
@@ -105,11 +104,14 @@ def check(*, beans: str, ledger: str | None, lookback: int, work_years: int,
                             beans=beans, ledger=ledger)
     except eio.BeansCommandError as exc:
         if "unrecognized arguments: --as-of" in exc.stderr:
-            blockers.append(
-                f"{report['version'] or 'this beans'} cannot read a position "
-                "as of a date: upgrade to beans 1.5.0 or later")
+            blockers.append(_too_old(report["version"]))
         else:
             blockers.append(f"cannot read the ledger: {exc.stderr or exc}")
+        return {**report, "blockers": blockers, "warnings": warnings,
+                "ok": False}
+
+    if "line_rates_pct" not in base:
+        blockers.append(_too_old(report["version"]))
         return {**report, "blockers": blockers, "warnings": warnings,
                 "ok": False}
 

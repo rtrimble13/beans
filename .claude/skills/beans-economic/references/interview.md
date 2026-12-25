@@ -62,6 +62,10 @@ after-tax amount, and put the tax account in `settings.exclude` if spending stay
 on `auto`. Dividends, interest and rent from property on the balance sheet are not
 pay, whatever the user calls them.
 
+**With two earners, take each one's pay and stopping date separately**, and give
+each a schedule under `people`. Losing one of them is the scenario that matters
+most to many households, and it cannot be tested on a combined figure.
+
 **The follow-up that matters:** an `auto` human capital runs income flat to the
 `work_years` horizon and then stops abruptly. A `stream` with an explicit `0`
 segment at the retirement date says the same thing more honestly and makes the
@@ -174,6 +178,21 @@ one-offs.
 
 ---
 
+## The scenarios
+
+Two of the standard scenarios need facts, and only the household has them:
+
+- *If you stopped work five years sooner, what would you spend after that, and
+  what would your benefits be?*
+- For each earner: *if Alex's pay ended now, what would the household spend,
+  and what benefits would the survivor have?* Pay covers a death and a lasting
+  disability alike, so ask it plainly and once.
+
+"I don't know" leaves the scenario not run, and the table says so. See
+`scenarios.md` for where the answers go.
+
+---
+
 ## Closing the interview
 
 Read back the excluded lines before building anything:
@@ -195,8 +214,12 @@ These need a decision, not a default:
   basis use a real yield, such as the 20-year TIPS yield. On a nominal basis use
   a Treasury yield. Record where it came from and its date in
   `discount_rate_source`.
-- **`live_years`** — a planning horizon, not a life expectancy. Longer is more
-  conservative for consumption and less conservative for a pension.
+- **`live_until`**, or `live_years` — a planning horizon, not a life expectancy.
+  Longer is more conservative for consumption and less conservative for a
+  pension. Prefer the date: it stays put when the plan is updated next year.
+  Record why in `horizon_note`.
+- **`discount_premium`**, on a line — only when the user has a reason to treat
+  that income as less certain than the rest. See `config-format.md`.
 - **`exclude`** and **`include`** — accounts for `auto` to leave out, or to count
   although it would not. Needed only when an account's name does not say what it
   holds, or when the books hold no debt behind the interest.

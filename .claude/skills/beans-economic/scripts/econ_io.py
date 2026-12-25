@@ -19,9 +19,16 @@ Three invariants live here because prose does not enforce anything:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import re
 import subprocess
 from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+
+# The oldest beans that reads everything a document from this skill can hold.
+NEEDS_BEANS = "1.6.0"
 
 # Read-only `beans` command prefixes these scripts may run. `economic
 # create-template` is deliberately absent: this skill writes its own config
@@ -29,7 +36,8 @@ from decimal import Decimal, ROUND_HALF_UP
 READ_ONLY_PREFIXES = frozenset({
     ("economic", "bs"), ("economic", "npv"),
     ("ebs", "bs"), ("ebs", "npv"),
-    ("report", "income"), ("report", "trend"), ("analyze",),
+    ("report", "income"), ("report", "trend"), ("report", "balance"),
+    ("analyze",),
     ("networth",), ("status",), ("account", "list"), ("config", "list"),
     ("recur", "list"), ("goal", "list"), ("tx", "list"), ("budget", "list"),
 })
@@ -105,6 +113,78 @@ def run_json(argv: list[str], *, beans: str = "beans",
         raise BeansCommandError(argv, 0, f"non-JSON output: {exc}")
 
 
+# The parts of economic net worth, and the sign each one enters it with.
+PARTS = {"human_capital": 1, "future_consumption": -1, "other_benefits": 1,
+         "other_obligations": -1, "financial_capital": 1,
+         "financial_liabilities": -1}
+
+
+def run_plan(config: str | None, *flags: str, beans: str = "beans",
+             ledger: str | None = None) -> dict:
+    """Value a document. Refuses a beans too old to read all of it: one that
+    does not know a premium or a named schedule ignores it without a word."""
+    argv = ["economic", "npv"] + (["--file", config] if config else [])
+    argv += flags
+    data = run_json(argv, beans=beans, ledger=ledger)
+    if "line_rates_pct" not in data:
+        raise BeansCommandError(argv, 0, "this beans is too old for the "
+                                f"skill: upgrade to beans {NEEDS_BEANS} or "
+                                "later")
+    return data
+
+
+def compare_runs(left: dict, right: dict, decimals: int = 2) -> dict:
+    """Two results, line by line. `effect` is what a line's change does to
+    economic net worth, so a debt that falls has a positive one, and the
+    effects have to add up to the whole change."""
+    rows, explained, change = [], Decimal(0), Decimal(0)
+    for field in ("economic_net_worth", *PARTS):
+        if field not in left or field not in right:
+            continue
+        delta = dec(right[field]) - dec(left[field])
+        row = {"field": field, "base": left[field], "other": right[field],
+               "delta": signed_str(delta, decimals)}
+        if field in PARTS:
+            row["effect"] = signed_str(delta * PARTS[field], decimals)
+            explained += delta * PARTS[field]
+        else:
+            change = delta
+        rows.append(row)
+    out = {"rows": rows, "adds_up": explained == change}
+    if not out["adds_up"]:
+        out["unexplained"] = signed_str(change - explained, decimals)
+        out["note"] = (
+            f"the lines explain {signed_str(explained, decimals)} of a "
+            f"change of {signed_str(change, decimals)}. Something is "
+            "missing from this comparison: do not brief from it.")
+    return out
+
+
+# -- files -------------------------------------------------------------------
+
+class WouldOverwrite(Exception):
+    """A file that exists is somebody's plan or record."""
+
+
+def sha256(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write_new(files: dict) -> None:
+    """Write every file, or none if one exists with other contents. A file
+    that already says the same thing is left alone, so a command can be run
+    again."""
+    taken = [str(path) for path, text in files.items() if os.path.exists(path)
+             and Path(path).read_text(encoding="utf-8") != text]
+    if taken:
+        raise WouldOverwrite(f"{', '.join(taken)} already exists and differs. "
+                             "Nothing was written: use a new name.")
+    for path, text in files.items():
+        if not os.path.exists(path):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(text, encoding="utf-8")
+
+
 def run_text(argv: list[str], *, beans: str = "beans",
              ledger: str | None = None) -> str:
     cmd = build_argv(argv, beans=beans, ledger=ledger, want_json=False)
@@ -166,9 +246,29 @@ def money_str(value: Decimal, decimals: int = 2) -> str:
     return str(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP))
 
 
+# Names that hold digits and are not figures.
+_NOT_FIGURES = re.compile(r"\b(?:401\(k\)|403\(b\)|457\(b\)|529)(?!\d)", re.I)
+_FIGURE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def figures(text: str) -> set[Decimal]:
+    """Every number in a piece of text, for checking prose against output."""
+    return {Decimal(token.replace(",", ""))
+            for token in _FIGURE.findall(_NOT_FIGURES.sub("", text))}
+
+
 def signed_str(value: Decimal, decimals: int = 2) -> str:
     text = money_str(abs(value), decimals)
     return f"-{text}" if value < 0 else f"+{text}"
+
+
+def version(beans: str = "beans") -> str | None:
+    """What `beans --version` prints."""
+    try:
+        return subprocess.run([beans, "--version"], capture_output=True,
+                              text=True).stdout.strip() or None
+    except OSError:                                     # pragma: no cover
+        return None
 
 
 def read_config_meta(beans: str = "beans", ledger: str | None = None) -> dict:

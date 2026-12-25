@@ -35,6 +35,8 @@ A dated schedule is tested directly, in a temporary copy of the plan:
 | `income_schedule_growth`, `spending_schedule_growth`, `pension_schedule_growth` | Growth on every row, by ±0.5 and ±1 point. A row that starts later still starts from its stated amount. |
 | `retirement_date` | The date income stops, by ±5 and ±10 years. A change in spending dated the same day moves with it. Benefits do not. |
 
+| `income_premium` | Points added to the discount rate for income alone, from 0 to 4, on every plan. The base rate stays where it is. |
+
 `moves_with_it` and `caution` on the retirement sweep say what moved. Repeat
 them: stopping work early often changes the pension as well, and that needs its
 own document.
@@ -55,7 +57,8 @@ and note when it does *not*, which is itself reassuring:
 > Nothing that was tested takes this negative.
 
 Then say what was not tested. `not_tested` lists it, and it is never empty,
-because each assumption is varied alone. An amount also has a `break_even` when
+because each assumption is varied alone. `scenarios.py` covers the changes that
+happen together: see `scenarios.md`. An amount also has a `break_even` when
 its crossing lies outside ±20%, which is the better sentence:
 
 > Income would have to be **57%** lower for the plan to go negative.
@@ -113,6 +116,13 @@ The script detects non-monotonicity automatically and attaches a note naming
 the peak. Repeat that note; do not paraphrase it into "the rate doesn't matter
 much", which is a different and false claim.
 
+## The base rate and the premium are two questions
+
+`discount_rate` moves every line, and keeps any premium a line has.
+`income_premium` moves income alone, and asks how much the answer depends on pay
+being as certain as the rest of the plan. It is one-directional: a premium only
+lowers human capital. Report them separately, and never add the two spans.
+
 ## `comparison` — the cost of a decision
 
 `--compare other.md` runs two documents and diffs them line by line. On the
@@ -143,6 +153,6 @@ documents share, so it is more robust than either level.
 ## Cost
 
 One `beans economic npv` run per grid point, plus up to fourteen bisection
-steps per sign flip: roughly sixty runs, about ten seconds. All read-only.
+steps per sign flip: roughly sixty-five runs, about ten seconds. All read-only.
 Narrow it with `--sweep income_level,retirement_date` when only one question is
 live; whatever that leaves out is listed under `not_tested`.
