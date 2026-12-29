@@ -100,7 +100,7 @@ cd .claude/skills/beans-economic/scripts
 ./preflight.py --as-of 2026-11-30               # a month-end prepared later
 ```
 
-Needs beans 1.6.0 or later. Use the same `as_of` here and in the document, so
+Needs beans 1.7.0 or later. Use the same `as_of` here and in the document, so
 that both read the same net worth.
 
 Read, and carry forward: **accounting net worth** (the one figure that is not an
@@ -141,6 +141,11 @@ user. Work the agenda in `references/interview.md`; the short form is:
 they brought onto the six lines, and **report the gaps rather than defaulting
 them**. A line they did not mention is `Mode: none`, and you say so — silence
 must never become a modelling choice on someone's behalf.
+
+**Spending and obligations can have a priority**: `need`, `want` or `wish`. Ask
+when the user wants a financial plan, or to know what they could give up. The
+priority is always theirs. One document then gives the total for the needs, the
+needs and wants, and everything. See `references/config-format.md`.
 
 **Two earners are two schedules**, under `people`. Prefer end dates
 (`live_until`) to numbers of years.
@@ -254,6 +259,19 @@ fact. Never fill it in, and name every scenario that did not run.
 `explain` splits the change into time and balances, the market's rate, and the
 client's own facts. Never change `as_of` by hand to do this: a number of years
 would then end later. See `references/scenarios.md`.
+
+### Year by year
+
+```sh
+beans economic schedule --file plan.md            # or --by month, --json
+beans economic npv --file plan.md --up-to need    # the needs alone
+```
+
+The first lists pay, benefits, spending, obligations and loan payments for each
+year, and discounts to the statement. Use it when the user asks when money runs
+short, or when a financial plan or portable needs the yearly amounts. It leaves
+out what they own today. A real plan with a loan needs
+`settings.expected_inflation`: ask, and never assume one.
 
 ## Phase 4 — Brief
 

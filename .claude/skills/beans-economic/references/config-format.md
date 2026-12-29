@@ -11,6 +11,7 @@ What you hand `build_config.py`. Everything optional except
   "as_of": "2026-09-04",
   "settings": {
     "basis": "real",
+    "expected_inflation": "2.2%",
     "discount_rate": "3%",
     "discount_rate_source": "20-year TIPS yield, 2026-09-03",
     "income_growth": "0%",
@@ -101,6 +102,30 @@ column. A name can be anything that tells two schedules apart, such as
 `Social Security` and `Company pension` on the pension line. `scenarios.py` needs
 it to test the loss of one earner.
 
+## Needs, wants and wishes
+
+A row of `consumption`, `bequest` or `other` can have a `priority`: `need`,
+`want` or `wish`. The user decides it.
+
+```json
+"consumption": {"mode": "stream", "segments": [
+  {"from": "2026-12-01", "amount": "7000", "priority": "need"},
+  {"from": "2046-12-01", "amount": "6000", "priority": "need"},
+  {"from": "2026-12-01", "amount": "1500", "priority": "want"}]},
+"other": {"mode": "stream", "flows": [
+  {"date": "2036-06-01", "amount": "250000", "priority": "wish"}]}
+```
+
+- **Each priority is a schedule of its own, and they run side by side.** The
+  household above spends 8,500 a month at first, not 1,500. Dates ascend for each
+  priority, and a want that ends needs its own row of `0`.
+- Give every row on a line a priority, or none of them. For `auto` and `scalar`,
+  or a whole table, put `priority` on the line instead.
+- A line without one is counted at every level, and the statement names it.
+
+`levels` in the result has economic net worth for the needs, the needs and wants,
+and everything. `--up-to need` values the needs alone.
+
 ## End dates
 
 `work_until` and `live_until` are dates that do the work of `work_years` and
@@ -157,6 +182,11 @@ and a warning says so. The document states the basis in its first lines, and
 Each may be right. The answer is a corrected rate, or the reason: `growth_reason`
 on the line, or `rate_reason` in the settings for the discount rate. Reasons are
 written into the document, and so is any warning left unanswered.
+
+`settings.expected_inflation` is how fast prices are expected to rise. It puts
+fixed loan payments into today's dollars in `beans economic schedule`, and changes
+no other figure. It is not `inflation`, which is the growth of an `auto`
+spending line and is `0%` in a real plan.
 
 ## Standard scenarios
 

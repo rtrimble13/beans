@@ -34,6 +34,7 @@ KINDS = ("income", "consumption", "pension", "inheritance", "bequest",
          "other")
 
 BASIS = re.compile(r"^\s*Basis:\s*(real|nominal)\b", re.I | re.M)
+PRIORITY = re.compile(r"^\s*priority\s*:\s*(.*?)\s*$", re.I)
 PREMIUM = re.compile(r"^\s*discount premium\s*:\s*(.*?)\s*$", re.I)
 
 
@@ -75,6 +76,7 @@ class Line:
         self.header: list[str] = []
         self.rows: list[tuple[int, list[str]]] = []   # (text line, cells)
         self.premium: str | None = None
+        self.priority: str | None = None              # the whole line's
         self.notes: list[str] = []                    # the prose, in order
         self.heading_at = self.mode_at = 0            # text lines
 
@@ -108,11 +110,17 @@ class Line:
     def person(self, row: list[str]) -> str:
         return self.cell(row, self.col("person"))
 
+    def priority_of(self, row: list[str]) -> str:
+        return self.cell(row, self.col("priority")).lower()
+
     def schedules(self) -> dict[str, list[tuple[int, list[str]]]]:
-        """The rows of each named person; one unnamed schedule is under ''."""
+        """The rows of each schedule that runs beside the others, by its
+        person, its priority or both. One unnamed schedule is under ''."""
         out: dict[str, list[tuple[int, list[str]]]] = {}
         for number, row in self.rows:
-            out.setdefault(self.person(row), []).append((number, row))
+            name = ", ".join(filter(None, (self.person(row),
+                                           self.priority_of(row))))
+            out.setdefault(name, []).append((number, row))
         return out
 
     def content(self) -> tuple:
@@ -120,7 +128,7 @@ class Line:
         cells = [[cell.lower() for cell in self.header]] \
             + [row for _, row in self.rows] if self.mode in (
                 "scalar", "stream") else []
-        return self.mode, self.premium, cells
+        return self.mode, self.premium, self.priority, cells
 
     @property
     def has_own_growth(self) -> bool:
@@ -174,12 +182,14 @@ class Plan:
             if current is None:
                 continue
             mode = re.match(r"^\s*mode\s*:\s*(\w+)\s*$", raw, re.I)
-            premium = PREMIUM.match(raw)
+            premium, priority = PREMIUM.match(raw), PRIORITY.match(raw)
             if mode:
                 current.mode = mode.group(1).lower()
                 current.mode_at = number
             elif premium:
                 current.premium = premium.group(1)
+            elif priority:
+                current.priority = priority.group(1).lower()
             elif raw.strip().startswith("|") and not table_done:
                 cells = _cells(raw)
                 if _is_separator(cells):
@@ -275,11 +285,14 @@ class Plan:
         """The date the last income stops, if the schedule says so."""
         return max(self.stops().values(), default=None)
 
-    def _spending_steps_on(self, when: date) -> bool:
+    def _spending_steps_on(self, when: date) -> list[str]:
+        """The spending schedules that change on that date."""
         line = self.lines["consumption"]
-        return line.is_schedule and any(
-            _parse_date(line.cell(row, line.start_col)) == when
-            for _, row in line.rows)
+        if not line.is_schedule:
+            return []
+        return [name for name, rows in line.schedules().items()
+                if any(_parse_date(line.cell(row, line.start_col)) == when
+                       for _, row in rows)]
 
     def spending_steps_with_work(self) -> bool:
         """Does spending change on a date when somebody's work stops?"""
@@ -287,10 +300,10 @@ class Plan:
                    for stop in self.stops().values())
 
     def _move(self, kind: str, old: date, new: date,
-              person: str | None = None) -> dict:
+              name: str) -> dict:
         """Move the row dated `old`. Going earlier, rows it overtakes go."""
         line, changes = self.lines[kind], {}
-        rows = line.rows if person is None else line.schedules()[person]
+        rows = line.schedules()[name]
         column = line.start_col
         first = _parse_date(rows[0][1][column])
         if new <= first < old:
@@ -328,8 +341,8 @@ class Plan:
             if new == stop:
                 continue
             changes = plan._move("income", stop, new, person)
-            if plan._spending_steps_on(stop):
-                changes.update(plan._move("consumption", stop, new))
+            for name in plan._spending_steps_on(stop):
+                changes.update(plan._move("consumption", stop, new, name))
             plan = Plan(plan._rewrite(changes))
         return plan.text
 
