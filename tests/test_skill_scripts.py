@@ -1885,7 +1885,7 @@ def test_economic_preflight_asks_for_a_newer_beans(monkeypatch):
         beans="beans", ledger=None, lookback=12, work_years=25,
         live_years=40, as_of=date(2026, 11, 30))
     assert report["blockers"] == ["beans 1.4.0 is too old for this skill: "
-                                  "upgrade to beans 1.6.0 or later"]
+                                  "upgrade to beans 1.7.0 or later"]
 
 
 @pytest.mark.skipif(shutil.which("beans") is None,

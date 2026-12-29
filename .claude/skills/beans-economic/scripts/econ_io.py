@@ -28,14 +28,14 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 # The oldest beans that reads everything a document from this skill can hold.
-NEEDS_BEANS = "1.6.0"
+NEEDS_BEANS = "1.7.0"
 
 # Read-only `beans` command prefixes these scripts may run. `economic
 # create-template` is deliberately absent: this skill writes its own config
 # from the user's answers and must never overwrite an existing plan.
 READ_ONLY_PREFIXES = frozenset({
-    ("economic", "bs"), ("economic", "npv"),
-    ("ebs", "bs"), ("ebs", "npv"),
+    ("economic", "bs"), ("economic", "npv"), ("economic", "schedule"),
+    ("ebs", "bs"), ("ebs", "npv"), ("ebs", "schedule"),
     ("report", "income"), ("report", "trend"), ("report", "balance"),
     ("analyze",),
     ("networth",), ("status",), ("account", "list"), ("config", "list"),
@@ -122,11 +122,12 @@ PARTS = {"human_capital": 1, "future_consumption": -1, "other_benefits": 1,
 def run_plan(config: str | None, *flags: str, beans: str = "beans",
              ledger: str | None = None) -> dict:
     """Value a document. Refuses a beans too old to read all of it: one that
-    does not know a premium or a named schedule ignores it without a word."""
+    does not know a premium, a named schedule or a priority ignores it without a
+    word."""
     argv = ["economic", "npv"] + (["--file", config] if config else [])
     argv += flags
     data = run_json(argv, beans=beans, ledger=ledger)
-    if "line_rates_pct" not in data:
+    if "levels" not in data:
         raise BeansCommandError(argv, 0, "this beans is too old for the "
                                 f"skill: upgrade to beans {NEEDS_BEANS} or "
                                 "later")

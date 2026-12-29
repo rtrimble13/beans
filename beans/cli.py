@@ -19,6 +19,7 @@ from beans import (
     classify,
     completions,
     economic,
+    economic_schedule,
     export,
     forecast,
     fx,
@@ -744,7 +745,7 @@ def _economic_inputs(args, led: Ledger) -> economic.EconomicInputs:
         # A new amount leaves the line's own rate as it was.
         inputs.components[kind] = economic.Component(
             kind, "scalar", amount=parse_amount(amount, led.decimals),
-            premium=line.premium)
+            premium=line.premium, priority=line.priority)
     if args.income_premium is not None:
         inputs.components.setdefault(
             "income", economic.Component("income")).premium = parse_percent(
@@ -763,7 +764,7 @@ def cmd_economic_bs(args) -> int:
     inputs = _economic_inputs(args, led)
     data = economic.economic_balance_sheet(
         led, inputs, use_budget=args.use_budget,
-        use_recurring=args.use_recurring)
+        use_recurring=args.use_recurring, up_to=args.up_to)
     _emit(args, led, data, economic.render_economic_balance_sheet)
     return 0
 
@@ -773,8 +774,23 @@ def cmd_economic_npv(args) -> int:
     inputs = _economic_inputs(args, led)
     data = economic.economic_balance_sheet(
         led, inputs, use_budget=args.use_budget,
-        use_recurring=args.use_recurring)
+        use_recurring=args.use_recurring, up_to=args.up_to)
     _emit(args, led, data, economic.render_economic_npv)
+    return 0
+
+
+def cmd_economic_schedule(args) -> int:
+    led = _open(args)
+    inputs = _economic_inputs(args, led)
+    if args.basis is not None:
+        inputs.basis = economic.parse_basis(args.basis)
+    if args.expected_inflation is not None:
+        inputs.expected_inflation = parse_percent(args.expected_inflation,
+                                                  allow_negative=True)
+    data = economic_schedule.economic_schedule(
+        led, inputs, use_budget=args.use_budget,
+        use_recurring=args.use_recurring, up_to=args.up_to, by=args.by)
+    _emit(args, led, data, economic_schedule.render_economic_schedule)
     return 0
 
 
@@ -1625,6 +1641,11 @@ def _add_economic_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--use-recurring", action="store_true",
                         help="use scheduled recurring transactions in the "
                              "run-rate")
+    parser.add_argument("--up-to", choices=economic.PRIORITIES,
+                        help="count only what matters at least this much: "
+                             "need is the needs alone, want is the needs and "
+                             "wants. A row without a priority always counts "
+                             "(default: everything)")
     _add_json_arg(parser)
 
 
@@ -1970,6 +1991,21 @@ def build_parser() -> argparse.ArgumentParser:
     p = econ_sub.add_parser("npv", help="just the economic net present value")
     _add_economic_args(p)
     p.set_defaults(func=cmd_economic_npv)
+    p = econ_sub.add_parser(
+        "schedule",
+        help="the amounts behind the statement, year by year")
+    _add_economic_args(p)
+    p.add_argument("--by", choices=economic_schedule.GRAINS, default="year",
+                   help="a row for each year from the as-of date, or for each "
+                        "month (default: year)")
+    p.add_argument("--basis", choices=economic.BASES,
+                   help="what the amounts are in: real is today's dollars "
+                        "(default: the document's basis setting)")
+    p.add_argument("--expected-inflation", metavar="PERCENT",
+                   help="annual rise in prices, used only to put loan "
+                        "payments into today's dollars (default: the "
+                        "document's expected_inflation setting)")
+    p.set_defaults(func=cmd_economic_schedule)
     p = econ_sub.add_parser(
         "create-template",
         help="write a config template pre-filled from your ledger")

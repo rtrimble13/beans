@@ -11,7 +11,7 @@ to carry, not a detail.
 So this runs first and reports the provenance: what `auto` would use and what
 it leaves out, how much history stands behind it, whether the run-rate is stable
 or drifting, and which defaults are in force. Everything is read as of one date,
-so entries dated after it change nothing. Read-only. Needs beans 1.6.0 or later.
+so entries dated after it change nothing. Read-only. Needs beans 1.7.0 or later.
 
     ./preflight.py
     ./preflight.py --as-of 2026-11-30
@@ -110,7 +110,7 @@ def check(*, beans: str, ledger: str | None, lookback: int, work_years: int,
         return {**report, "blockers": blockers, "warnings": warnings,
                 "ok": False}
 
-    if "line_rates_pct" not in base:
+    if "levels" not in base:
         blockers.append(_too_old(report["version"]))
         return {**report, "blockers": blockers, "warnings": warnings,
                 "ok": False}

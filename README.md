@@ -606,6 +606,8 @@ beans economic bs --rate 3 --work-years 25 --live-years 40   # quick estimate
 beans economic npv                                           # just the headline
 beans economic create-template -o economic.md                # a config to edit
 beans economic bs --file economic.md                         # a detailed plan
+beans economic schedule --file economic.md                   # year by year
+beans economic npv --file economic.md --up-to need           # the needs alone
 ```
 
 Human capital and future consumption are estimated from your recent income/expense
@@ -613,7 +615,8 @@ run-rate, projected over the horizons and discounted — or specified precisely 
 a markdown config document, where each input can be a flat amount or a dated
 cashflow stream (e.g. a salary that stops at retirement, a pension that starts
 later, a one-off inheritance), with a schedule for each person and a discount
-rate of its own where a line needs one. The estimate leaves out dividends, interest, gains
+rate of its own where a line needs one. Spending and obligations can each be a
+need, a want or a wish, and one document gives the total for each level. The estimate leaves out dividends, interest, gains
 and loan interest, because the investments and the debts are already on the
 balance sheet, and lists what it left out. The forward-looking inputs are assumptions and are
 never posted to your ledger, so the result always reconciles with the accounting
@@ -933,7 +936,7 @@ what would retiring five years earlier cost me?
 how much could my income fall before the plan fails?
 ```
 
-It needs beans 1.6.0 or later. It reports which assumption moves the answer most, the value at which economic
+It needs beans 1.7.0 or later. It reports which assumption moves the answer most, the value at which economic
 net worth crosses zero (*"negative if work stops before 2039"*), what it did
 not test, and — for a decision question — the scenario delta decomposed by line, which is the cost of
 that decision in today's dollars.
@@ -974,7 +977,8 @@ The codebase is small and orthogonal: `ledger.py` (SQLite double-entry core),
 `reports.py` (statements), `budget.py`, `forecast.py`,
 `proforma.py` (projected transactions and the read-only overlay the
 projected statements are built on), `analysis.py`,
-`loans.py` (amortization), `economic.py` (economic balance sheet / NPV),
+`loans.py` (amortization), `economic.py` (economic balance sheet / NPV), `economic_schedule.py` (its
+amounts by year),
 `importer.py`, `cli.py`. All amounts are stored as
 integers in minor units;
 postings are debit-positive/credit-negative and must sum to zero.

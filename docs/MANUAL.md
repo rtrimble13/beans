@@ -986,11 +986,13 @@ inheritances, and planned bequests.
 ```
 beans economic bs   [--file DOC] [assumptions] [--json]
 beans economic npv  [--file DOC] [assumptions] [--json]
+beans economic schedule [--file DOC] [assumptions] [--by year|month] [--json]
 beans economic create-template [--output PATH] [--force]
 ```
 
 `bs` renders the full statement; `npv` renders just the headline economic net
-worth and the components behind it. Both compute the same thing.
+worth and the components behind it. Both compute the same thing. `schedule`
+lists the [amounts behind it, year by year](#schedule--the-amounts-year-by-year).
 
 By construction the result reconciles with the accounting balance sheet:
 
@@ -1005,7 +1007,7 @@ position). The forward-looking parts are **assumptions** — they are never post
 to your books. Supply them with flags for a quick estimate, or with a config
 document (`--file`) for a detailed, versionable plan.
 
-### Assumption flags (for `bs` and `npv`)
+### Assumption flags (for `bs`, `npv` and `schedule`)
 
 | Flag | Description |
 |---|---|
@@ -1025,6 +1027,7 @@ document (`--file`) for a detailed, versionable plan.
 | `--include ACCOUNT` | Count an account the run-rate leaves out by default. Repeatable. |
 | `--use-budget` | Fold budgets into the run-rate estimate (as in `forecast`). |
 | `--use-recurring` | Fold scheduled recurring transactions into the run-rate estimate. |
+| `--up-to need\|want\|wish` | Count only what matters at least this much: `need` is the needs alone, `want` the needs and the wants. Default: everything. See [priorities](#create-template--the-config-document). |
 | `--file PATH` | Read assumptions and cashflow streams from a config document (below). |
 | `--json` | Machine-readable output. |
 
@@ -1079,7 +1082,8 @@ of your assumptions, and it never touches your ledger.
 The document has a `## Settings` table (discount rate, horizons, growth,
 inflation, `as_of`, and optionally `exclude` and `include`, each a list of
 accounts separated by commas; `work_until` and `live_until` are dates that can
-stand in for `work_years` and `live_years`) and one section per line of the statement — **Human
+stand in for `work_years` and `live_years`; `basis` and `expected_inflation` are
+described under [`schedule`](#schedule--the-amounts-year-by-year)) and one section per line of the statement — **Human
 capital**, **Future consumption**, **Pension / benefits**, **Expected
 inheritance**, **Bequests / obligations**. Each section has a `Mode:` line:
 
@@ -1103,6 +1107,29 @@ prints each part, and `--json` has them in `by_person`:
 | Sam    | 2048-06-01  | 0                | 0%     |
 ```
 
+**Needs, wants and wishes.** Spending, bequests and obligations can each say how
+much they matter: `need`, `want` or `wish`. Add a `Priority` column to a
+`stream` table, monthly or one-off:
+
+```
+| Priority | From (date) | Amount (monthly) | Growth |
+|---|---|---|---|
+| need     | 2026-12-01  | 7000             | 0%     |
+| need     | 2046-12-01  | 6000             | 0%     |
+| want     | 2026-12-01  | 1500             | 0%     |
+```
+
+Each priority is a schedule of its own, and they run side by side: here the
+household spends 8,500 a month at first. So every row of a table with the column
+needs one. For a line on `auto` or `scalar`, or to mark a whole table, write
+`Priority: need` under its `Mode:` instead.
+
+One document then gives three totals. `bs` and `npv` print economic net worth for
+the needs, for the needs and wants, and for everything, and `--json` has them in
+`levels`, with each part in `by_priority`. `--up-to need` prints the whole
+statement for the needs alone. A line without a priority is counted at every
+level, and the statement names it. So are debts, which are owed either way.
+
 **A rate for one line.** Write `Discount premium: 2.5%` under a line's `Mode:` to
 discount that line at the document's rate plus 2.5 points. `--rate` then moves
 every line and keeps the premium. A total below zero is refused. `--json` lists
@@ -1124,6 +1151,63 @@ way `forecast` treats the month it is run in. Nothing booked after `as_of`
 affects the result, so a report produced months later matches one produced on
 the day. Budgets and recurring rules are stored settings rather than history,
 so `--use-budget` and `--use-recurring` apply them as they stand today.
+
+### `schedule` — the amounts, year by year
+
+```
+beans economic schedule --file plan.md
+beans economic schedule --file plan.md --by month --json
+```
+
+| Flag | Description |
+|---|---|
+| `--by year\|month` | A row for each year from the as-of date, or for each month. Default: `year`. |
+| `--basis real\|nominal` | What the document's amounts are in: `real` is today's dollars. Default: the document's `basis` setting. |
+| `--expected-inflation PERCENT` | How fast prices are expected to rise. Used only to put loan payments into today's dollars. Default: the document's `expected_inflation` setting. |
+
+It takes every assumption flag above as well. It prints pay, benefits, spending,
+obligations and debts for each year, with spending and obligations apart by
+priority, and the present value of each column. Those present values are the
+statement's own figures.
+
+**What is not in it.** What you own today, so that a plan can add its own
+investments without counting them twice.
+
+**Which year.** A year is twelve months from the as-of date, not a calendar
+year. Monthly payments are counted in whole months, as the statement counts them,
+so a change in a schedule can show up to a month before its date. A one-off is in
+the year its date falls in.
+
+**The basis.** beans cannot tell whether a document is in today's dollars, so say
+so with a `basis` setting. Without one the schedule says that it was not stated,
+and `--json` has `"basis": null`. The setting changes no figure on the statement.
+
+**Debts.** The statement counts a debt at the balance owed. A loan with terms
+(`beans loan add`) appears here as the payments that clear that balance on its
+remaining dates, discounted at the loan's own rate, which gives the balance
+back. Those payments are fixed in dollars, so in today's dollars they shrink each
+month, and a `real` plan with a loan needs `expected_inflation`. A debt without
+terms has no dates: it is named under the table and is in no year.
+
+**Checking it by hand.** Payments fall through the year, so use `--by month`. For
+each of the `rows` in the JSON, divide each amount by
+(1 + `discount_rate_pct` ÷ 1200)ⁿ, where n is the `number` of the period, or for a
+one-off the row's `months`. The sum is the row's `present_value`, give or take the
+rounding of each amount to a cent.
+
+**In `--json`** every amount and rate is decimal text, never a float:
+
+| Field | Holds |
+|---|---|
+| `as_of`, `basis`, `expected_inflation_pct`, `discount_rate_pct`, `up_to` | What the schedule assumes. `null` when not stated |
+| `periods` | One entry for each year or month, up to and including `to`: `pay`, `benefits`, `inheritance`, `spending` and `obligations` (each by `need`, `want`, `wish` and `unmarked`), `debts` and `net` |
+| `present_value` | The same columns, discounted |
+| `rows` | One entry for each person, source of income, priority, one-off and loan, with its `line`, `name`, `priority`, `date`, `discount_rate_pct` and `present_value`. `amounts` and `present_values` run beside `periods` |
+| `debts_without_dates` | Each debt in no period: `account`, `balance` and `why` |
+| `financial_liabilities` | Every debt, as on the statement |
+
+To keep Social Security apart from a company pension, give each a name in the
+pension line's `Person` column. Each is then a row of its own.
 
 ### Best practices
 

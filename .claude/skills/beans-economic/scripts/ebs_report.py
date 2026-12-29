@@ -295,13 +295,14 @@ def describe(line: plan_doc.Line, kind: str, base: dict) -> str:
     if line.is_lump_sums:
         return "; ".join(
             f"{fmt(line.amount(row))} on {line.cell(row, line.start_col)}"
+            + (f" ({line.priority_of(row)})" if line.priority_of(row) else "")
             for _, row in line.rows)
     out = []
-    for person, rows in line.schedules().items():
+    for name, rows in line.schedules().items():
         said = [monthly(row) if line.amount(row)
                 else f"nothing from {line.cell(row, line.start_col)}"
                 for _, row in rows]
-        out.append((f"{_text(person)}: " if person else "") + "; ".join(said))
+        out.append((f"{_text(name)}: " if name else "") + "; ".join(said))
     return ". ".join(out)
 
 
@@ -327,6 +328,7 @@ def assumptions(data: dict) -> list[str]:
         own = base["line_rates_pct"].get(kind)
         extra = (f". Discounted at {own}%"
                  if own != base["discount_rate_pct"] else "")
+        extra += f". Priority: {line.priority}" if line.priority else ""
         out.append(f"| {name} | {describe(line, kind, base)}{extra} | "
                    f"{_text(' '.join(line.notes)) or 'No source given'} |")
     return out

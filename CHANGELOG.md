@@ -4,6 +4,19 @@ Every release of `beans` (published on PyPI as `beans-ledger`), newest first. Th
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-29
+
+### Added
+
+- `beans economic schedule` lists the amounts behind the economic balance sheet for each year, or each month with `--by month`: pay, benefits, spending, obligations and loan payments, and the present value of each. Discounted, they give the statement's own figures. In `--json` every amount and rate is decimal text. What you own today is left out.
+- Spending, bequests and obligations in a config document can have a priority: `need`, `want` or `wish`, in a `Priority` column or on a `Priority:` line under `Mode:`. `beans economic bs` and `npv` then print economic net worth for the needs, for the needs and wants, and for everything, and `--up-to need` or `--up-to want` values that much alone. The `--json` output gains `levels`, `by_priority` and `up_to`. Documents without a priority give the same results as before.
+- `basis` (`real` or `nominal`) and `expected_inflation` in a config document's Settings say what its amounts are in, and how fast prices are expected to rise. The second puts loan payments into today's dollars in the schedule. Neither changes the statement's figures. The `--json` output of `bs` and `npv` gains `basis`.
+- The `beans-economic` skill writes priorities, the basis and expected inflation from the answers it collects.
+
+### Changed
+
+- The `beans-economic` skill now needs this version of `beans`.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added

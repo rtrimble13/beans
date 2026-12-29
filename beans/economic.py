@@ -71,6 +71,18 @@ _COMPONENTS: dict[str, _Spec] = {
 }
 COMPONENT_MODES = ("auto", "scalar", "stream", "none")
 
+# How much a goal matters, most first. Only what the household chooses to pay
+# for can have one: spending, bequests and other obligations.
+PRIORITIES = ("need", "want", "wish")
+PRIORITY_KINDS = ("consumption", "bequest", "other")
+UNMARKED = "unmarked"  # a row without a priority, which every level counts
+LEVEL_NAMES = {"need": "Needs", "want": "Needs and wants",
+               "wish": "Everything"}
+
+# What a document's amounts and rates are in: today's dollars with rates that
+# exclude inflation, or the dollars of each year with rates that include it.
+BASES = ("real", "nominal")
+
 # Only these kinds can be estimated from the ledger, so `auto` is valid only
 # for them; the rest have nothing in the books to project from.
 _RUN_RATE_KINDS = ("income", "consumption")
@@ -100,6 +112,18 @@ class Segment:
     amount: int
     growth: Decimal = Decimal(0)  # annual
     person: str = ""  # whose schedule this row belongs to, when a line has several
+    priority: str = ""  # one of PRIORITIES, or '' when the row does not say
+
+
+class Flow(tuple):
+    """A one-off (date, amount), with a priority when its row has one."""
+
+    priority: str
+
+    def __new__(cls, when: date, amount: int, priority: str = "") -> Flow:
+        flow = super().__new__(cls, (when, amount))
+        flow.priority = priority
+        return flow
 
 
 @dataclass
@@ -110,10 +134,11 @@ class Component:
       auto   - estimate from the ledger run-rate (income/consumption only)
       scalar - a flat/growing annuity of `amount` per month over `years`
       stream - a piecewise-constant schedule of `segments`, or one for each
-               person named on them
+               person and priority named on them
       none   - excluded (zero)
     `flows` holds optional one-off dated lump sums for any mode.
     `premium` is added to the document's discount rate for this line alone.
+    `priority` is the whole line's, for one whose rows do not have their own.
     """
 
     kind: str
@@ -124,6 +149,7 @@ class Component:
     premium: Decimal = Decimal(0)   # annual, over the document's rate
     segments: list[Segment] = field(default_factory=list)
     flows: list[tuple[date, int]] = field(default_factory=list)
+    priority: str = ""
 
 
 @dataclass
@@ -143,6 +169,11 @@ class EconomicInputs:
     # Account name (or the parent of several) -> whether `auto` counts it.
     # Overrides the defaults above; the longest matching name wins.
     account_choices: dict[str, bool] = field(default_factory=dict)
+    # One of BASES, or None when the document does not say.
+    basis: str | None = None
+    # Annual rise in prices. It only converts amounts fixed in dollars, such
+    # as loan payments, to today's dollars; nothing is valued with it.
+    expected_inflation: Decimal | None = None
 
 
 # -- present-value core ------------------------------------------------------
@@ -209,8 +240,19 @@ def pv_stream(segments: list[Segment], as_of: date, annual_rate: Decimal,
     annuity is valued at its own start, then discounted back to `as_of`. One
     rounding at the end."""
     r = periodic_rate(annual_rate)
-    ordered = sorted(segments, key=lambda s: s.from_date)
     total = Decimal(0)
+    for start, base, g, n in segment_payments(segments, as_of, horizon_end):
+        total += _annuity_pv(base, r, g, n) * discount_factor(r, start)
+    return _round_minor(total)
+
+
+def segment_payments(segments: list[Segment], as_of: date, horizon_end: date
+                     ) -> list[tuple[int, Decimal, Decimal, int]]:
+    """What a schedule pays, as (months from `as_of` to the start, first
+    payment, periodic growth, number of payments) for each segment still to
+    run. The first payment falls one month after the start."""
+    ordered = sorted(segments, key=lambda s: s.from_date)
+    out = []
     for i, seg in enumerate(ordered):
         g = periodic_rate(seg.growth)
         seg_start = max(seg.from_date, as_of)  # clamp a segment already begun
@@ -227,9 +269,8 @@ def pv_stream(segments: list[Segment], as_of: date, annual_rate: Decimal,
         # today's level rather than the (stale) original level.
         base = (Decimal(seg.amount)
                 * (Decimal(1) + g) ** _months_between(seg.from_date, seg_start))
-        at_start = _annuity_pv(base, r, g, n)
-        total += at_start * discount_factor(r, _months_between(as_of, seg_start))
-    return _round_minor(total)
+        out.append((_months_between(as_of, seg_start), base, g, n))
+    return out
 
 
 def _months_between(as_of: date, when: date) -> int:
@@ -383,49 +424,98 @@ def _line_rate(inputs: EconomicInputs, comp: Component) -> Decimal:
     return rate
 
 
-def _people(comp: Component) -> dict[str, list[Segment]]:
-    """A line's schedules by name; one unnamed schedule is under ''."""
-    out: dict[str, list[Segment]] = {}
+def schedules(comp: Component) -> dict[tuple[str, str], list[Segment]]:
+    """A line's schedules by (person, priority). They run side by side, and
+    either name is '' when the rows do not have one."""
+    out: dict[tuple[str, str], list[Segment]] = {}
     for segment in comp.segments:
-        out.setdefault(segment.person, []).append(segment)
+        key = (segment.person, segment.priority or comp.priority)
+        out.setdefault(key, []).append(segment)
     return out
 
 
+def flows_by_priority(comp: Component) -> dict[str, list[tuple[date, int]]]:
+    out: dict[str, list[tuple[date, int]]] = {}
+    for flow in comp.flows:
+        priority = getattr(flow, "priority", "") or comp.priority
+        out.setdefault(priority, []).append(flow)
+    return out
+
+
+def line_growth(inputs: EconomicInputs, comp: Component) -> Decimal:
+    """The annual growth of an `auto` or `scalar` line."""
+    if comp.mode == "scalar" and comp.growth is not None:
+        return comp.growth
+    name = _COMPONENTS[comp.kind].growth_field
+    return getattr(inputs, name) if name else Decimal(0)
+
+
 def _component_pv(inputs: EconomicInputs, comp: Component,
-                  run_rates: dict[str, int]) -> tuple[int, dict[str, int]]:
-    """The line's present value, and each named person's part of it."""
+                  run_rates: dict[str, int]) -> dict[tuple[str, str], int]:
+    """The line's present value, as the parts for each (person, priority).
+    Each part is rounded once, so that the parts add up to the line."""
     if comp.mode == "none":
-        return 0, {}
-    spec = _COMPONENTS[comp.kind]
+        return {}
     months, horizon_end = _line_horizon(inputs, comp)
     rate = _line_rate(inputs, comp)
-    default_growth = (getattr(inputs, spec.growth_field)
-                      if spec.growth_field else Decimal(0))
 
     if comp.mode == "auto":
         basis = run_rates.get(comp.kind)
         if basis is None:  # no ledger basis (pension/inheritance/bequest/other)
-            return 0, {}
-        return pv_annuity(basis, rate, months, default_growth), {}
-    parts: dict[str, int] = {}
+            return {}
+        return {("", comp.priority): pv_annuity(
+            basis, rate, months, line_growth(inputs, comp))}
     if comp.mode == "scalar":
-        growth = comp.growth if comp.growth is not None else default_growth
-        pv = pv_annuity(comp.amount or 0, rate, months, growth)
+        parts = {("", comp.priority): pv_annuity(
+            comp.amount or 0, rate, months, line_growth(inputs, comp))}
     elif comp.mode == "stream":
-        # Rounded once for each person, so that the parts add up to the line.
-        parts = {person: pv_stream(segments, inputs.as_of, rate, horizon_end)
-                 for person, segments in _people(comp).items()}
-        pv = sum(parts.values())
+        parts = {key: pv_stream(segments, inputs.as_of, rate, horizon_end)
+                 for key, segments in schedules(comp).items()}
     else:
-        return 0, {}
-    if comp.flows:
-        pv += pv_flows(comp.flows, inputs.as_of, rate)
-    return pv, {person: part for person, part in parts.items() if person}
+        return {}
+    for priority, flows in flows_by_priority(comp).items():
+        parts[("", priority)] = (parts.get(("", priority), 0)
+                                 + pv_flows(flows, inputs.as_of, rate))
+    return parts
+
+
+def priorities_counted(up_to: str | None) -> tuple[str, ...]:
+    """The priorities a level counts. A row without one is always counted."""
+    if up_to is None:
+        return ("", *PRIORITIES)
+    return ("", *PRIORITIES[:PRIORITIES.index(up_to) + 1])
+
+
+def _sum_parts(parts: dict[tuple[str, str], int], up_to: str | None) -> int:
+    counted = priorities_counted(up_to)
+    return sum(pv for (_, priority), pv in parts.items()
+               if priority in counted)
+
+
+def _split(parts: dict[tuple[str, str], int], up_to: str | None,
+           by: int) -> dict[str, int]:
+    """The counted parts added up by person (0) or by priority (1)."""
+    counted, out = priorities_counted(up_to), {}
+    for key, pv in parts.items():
+        if key[1] in counted:
+            out[key[by]] = out.get(key[by], 0) + pv
+    return out
+
+
+def _by_priority(parts: dict[tuple[str, str], int],
+                 up_to: str | None) -> dict[str, int]:
+    """The counted parts by priority, or nothing when no row has one."""
+    split = _split(parts, up_to, 1)
+    return {name or UNMARKED: split[name] for name in (*PRIORITIES, "")
+            if name in split} if any(key[1] for key in parts) else {}
 
 
 def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
                            use_budget: bool = False,
-                           use_recurring: bool = False) -> dict:
+                           use_recurring: bool = False,
+                           up_to: str | None = None) -> dict:
+    """The statement. `up_to` counts only what matters at least that much:
+    "need", or "want" for the needs and the wants."""
     if inputs.live_until is not None and inputs.live_until <= inputs.as_of:
         raise BeansError(f"live_until ({inputs.live_until}) is not after the "
                          f"as-of date ({inputs.as_of})")
@@ -443,7 +533,14 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
 
     valued = {kind: _component_pv(inputs, comp, run_rates)
               for kind, comp in inputs.components.items()}
-    pv = {kind: valued.get(kind, (0, {}))[0] for kind in _COMPONENTS}
+    marked = any(priority for parts in valued.values()
+                 for _, priority in parts)
+    if up_to is not None and not marked:
+        raise BeansError(
+            f"cannot count only up to {up_to!r}: no spending or obligation "
+            "in this plan has a priority")
+    pv = {kind: _sum_parts(valued.get(kind, {}), up_to)
+          for kind in _COMPONENTS}
 
     human_capital = pv["income"]
     other_benefits = pv["pension"] + pv["inheritance"]
@@ -467,6 +564,16 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
     total_liabilities = (financial_liabilities + future_consumption
                          + other_obligations)
     economic_net_worth = total_assets - total_liabilities
+
+    def level(name: str) -> dict:
+        """The plan's totals if it had to pay for this much and no more."""
+        consumption, bequest, other = (
+            _sum_parts(valued.get(kind, {}), name) for kind in PRIORITY_KINDS)
+        return {"future_consumption": consumption,
+                "other_obligations": bequest + other,
+                "economic_net_worth": (total_assets - financial_liabilities
+                                       - consumption - bequest - other)}
+
     work_months, work_until = _horizon(inputs.as_of, inputs.work_years,
                                        inputs.work_until)
     live_months, live_until = _horizon(inputs.as_of, inputs.live_years,
@@ -506,8 +613,19 @@ def economic_balance_sheet(led: Ledger, inputs: EconomicInputs,
         # it. A line with an amount of its own has no entry.
         "run_rate_accounts": {kind: accounts[kind] for kind in estimated},
         # Each named person's part of a line that holds several schedules.
-        "by_person": {kind: parts for kind, (_, parts) in valued.items()
-                      if parts},
+        "by_person": {kind: people for kind, people in (
+            (kind, {name: part for name, part
+                    in _split(parts, up_to, 0).items() if name})
+            for kind, parts in valued.items()) if people},
+        # Each priority's part of a line that has them, and the totals for the
+        # needs, for the needs and wants, and for everything. A row without a
+        # priority is counted at every level, and `unmarked` says how much.
+        "up_to": up_to,
+        "by_priority": {kind: split for kind, split in (
+            (kind, _by_priority(parts, up_to))
+            for kind, parts in valued.items()) if split},
+        "levels": {name: level(name) for name in PRIORITIES} if marked else {},
+        "basis": inputs.basis,
         "assets": assets,
         "liabilities": liabilities,
         "financial_capital": financial_capital,
@@ -557,7 +675,8 @@ def _basis_line(data: dict) -> str:
             return f"to {data[until].isoformat()}"
         return f"{data[months] // 12}y"
 
-    return (f"Discount {_pct(base)}"
+    basis = {"real": "Today's dollars | ", "nominal": "Future dollars | "}
+    return (basis.get(data["basis"], "") + f"Discount {_pct(base)}"
             + (f" ({', '.join(own)})" if own else "") + " | "
             f"income growth {_pct(data['income_growth_pct'])} | "
             f"inflation {_pct(data['inflation_pct'])} | "
@@ -596,15 +715,52 @@ def _estimate_lines(data: dict, decimals: int, every: bool) -> list[str]:
     return ["", bold("Estimated from the ledger (monthly)"), table.render()]
 
 
+def level_note(data: dict) -> list[str]:
+    """What a statement that counts less than everything counts."""
+    if data["up_to"] is None:
+        return []
+    left_out = {"need": " (without the wants and wishes)",
+                "want": " (without the wishes)", "wish": ""}
+    return [f"Counting: {LEVEL_NAMES[data['up_to']].lower()}"
+            + left_out[data["up_to"]]]
+
+
+def _level_lines(data: dict, decimals: int, symbol: str) -> list[str]:
+    """Economic net worth for the needs, the needs and wants, and all."""
+    if not data["levels"]:
+        return []
+    table = Table(headers=["By priority", "Spending", "Obligations",
+                           "Economic net worth"], align="lrrr")
+    for name, totals in data["levels"].items():
+        table.add(LEVEL_NAMES[name],
+                  money(totals["future_consumption"], decimals),
+                  money(totals["other_obligations"], decimals),
+                  _net_worth_cell(totals["economic_net_worth"], decimals,
+                                  symbol))
+    lines = ["", table.render()]
+    unmarked = [f"{_RATE_NAMES[kind]} {money(split[UNMARKED], decimals)}"
+                for kind, split in data["by_priority"].items()
+                if split.get(UNMARKED)]
+    whole = [_RATE_NAMES[kind] for kind in PRIORITY_KINDS
+             if kind not in data["by_priority"]
+             and kind in data["line_rates_pct"]]
+    if unmarked or whole:
+        lines.append("No priority, so counted at every level: "
+                     + ", ".join(unmarked + whole))
+    return lines
+
+
 def render_economic_balance_sheet(data: dict, decimals: int,
                                   symbol: str) -> str:
     lines = [bold("ECONOMIC BALANCE SHEET"),
              f"As of: {data['as_of'].isoformat()}",
-             _basis_line(data), ""]
+             _basis_line(data), *level_note(data), ""]
     table = Table(align="lr")
 
     people = {_COMPONENTS[kind].label: parts
               for kind, parts in data["by_person"].items()}
+    priorities = {_COMPONENTS[kind].label: parts
+                  for kind, parts in data["by_priority"].items()}
 
     def block(title: str, amounts: dict[str, int], total: int) -> None:
         table.add(bold(title), "")
@@ -612,6 +768,8 @@ def render_economic_balance_sheet(data: dict, decimals: int,
             table.add("  " + name, money(amount, decimals))
             for person, part in people.get(name, {}).items():
                 table.add(f"    of which {person}", money(part, decimals))
+            for priority, part in priorities.get(name, {}).items():
+                table.add(f"    of which {priority}", money(part, decimals))
         table.rule()
         table.add(bold(f"Total {title}"), money(total, decimals, symbol))
         table.add("", "")
@@ -625,6 +783,7 @@ def render_economic_balance_sheet(data: dict, decimals: int,
     table.add("Accounting Net Worth",
               money(data["accounting_net_worth"], decimals, symbol))
     lines.append(table.render())
+    lines += _level_lines(data, decimals, symbol)
     lines += _estimate_lines(data, decimals, every=True)
     return "\n".join(lines)
 
@@ -632,7 +791,7 @@ def render_economic_balance_sheet(data: dict, decimals: int,
 def render_economic_npv(data: dict, decimals: int, symbol: str) -> str:
     lines = [bold("ECONOMIC NET PRESENT VALUE"),
              f"As of: {data['as_of'].isoformat()}",
-             _basis_line(data), ""]
+             _basis_line(data), *level_note(data), ""]
     table = Table(align="lr")
     table.add("Financial capital (net)",
               money(data["financial_capital"] - data["financial_liabilities"],
@@ -650,6 +809,7 @@ def render_economic_npv(data: dict, decimals: int, symbol: str) -> str:
     table.add(bold("Economic net worth (NPV)"),
               _net_worth_cell(data["economic_net_worth"], decimals, symbol))
     lines.append(table.render())
+    lines += _level_lines(data, decimals, symbol)
     lines += _estimate_lines(data, decimals, every=False)
     return "\n".join(lines)
 
@@ -681,7 +841,8 @@ _HEADING_KINDS = [
 
 _SETTING_KEYS = {"as_of", "discount_rate", "lookback_months", "work_years",
                  "live_years", "work_until", "live_until", "income_growth",
-                 "inflation", "exclude", "include"}
+                 "inflation", "exclude", "include", "basis",
+                 "expected_inflation"}
 
 
 def write_template(led: Ledger, as_of: date | None = None,
@@ -716,7 +877,9 @@ def write_template(led: Ledger, as_of: date | None = None,
      Optional: `work_until` and `live_until` dates in place of the numbers of
      years; a `Person` column, for one schedule each; and a line such as
      `Discount premium: 2.5%` under a `Mode:` line, for a line that is less
-     certain than the rest. -->
+     certain than the rest. Spending and obligations can say how much each
+     matters: a `Priority` column of need, want or wish in a dated table, or
+     a line such as `Priority: need` under `Mode:`. -->
 
 ## Settings
 
@@ -802,6 +965,24 @@ def _find_premium(body: list[str]) -> str | None:
         if m:
             return m.group(1)
     return None
+
+
+def _find_priority(body: list[str]) -> str | None:
+    """The whole line's priority, if it has one."""
+    for line in body:
+        m = re.match(r"^\s*priority\s*:\s*(.*?)\s*$", line, re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _priority(text: str, heading: str) -> str:
+    priority = text.strip().lower()
+    if priority not in PRIORITIES:
+        raise BeansError(
+            f"component {heading!r}: invalid priority {text!r} "
+            f"(expected {', '.join(PRIORITIES)})")
+    return priority
 
 
 def _find_mode(body: list[str]) -> str | None:
@@ -897,10 +1078,28 @@ def _parse_component(kind: str, heading: str, body: list[str],
     premium = _find_premium(body)
     if premium is not None:
         comp.premium = parse_percent(premium, allow_negative=True)
+    tables = _tables(body)
+    stated = _find_priority(body)
+    in_table = bool(tables) and _col(tables[0][0], "priority") is not None
+    if mode != "none" and (stated is not None or in_table):
+        if kind not in PRIORITY_KINDS:
+            raise BeansError(
+                f"component {heading!r}: only spending, bequests and "
+                "obligations can have a priority")
+        if stated is not None and in_table:
+            raise BeansError(
+                f"component {heading!r} has both a 'Priority:' line and a "
+                "Priority column: keep one")
+        if in_table and mode != "stream":
+            raise BeansError(
+                f"component {heading!r}: a Priority column needs mode "
+                "'stream'. Give the whole line one with 'Priority: need' "
+                "under its 'Mode:' line")
+        if stated is not None:
+            comp.priority = _priority(stated, heading)
     if mode in ("auto", "none"):
         return comp
 
-    tables = _tables(body)
     if not tables:
         raise BeansError(
             f"component {heading!r} has mode {mode!r} but no table of values")
@@ -928,7 +1127,13 @@ def _parse_component(kind: str, heading: str, body: list[str],
     fi, di, gi = _col(header, "from"), _col(header, "date"), _col(header,
                                                                   "growth")
     start_i = fi if fi is not None else (di if gi is not None else None)
-    pi = _col(header, "person")
+    pi, ri = _col(header, "person"), _col(header, "priority")
+
+    def priority(row: list[str]) -> str:
+        """Every row says, because one that did not would run beside the
+        others and be counted as well as them."""
+        return _priority(_cell(row, ri), heading) if ri is not None else ""
+
     if start_i is not None:
         for row in rows:
             person = _cell(row, pi)
@@ -940,22 +1145,32 @@ def _parse_component(kind: str, heading: str, body: list[str],
                       if _cell(row, gi) else Decimal(0))
             comp.segments.append(Segment(parse_date(_cell(row, start_i)),
                                          parse_amount(_cell(row, ai), decimals),
-                                         growth, person))
-        for person, segments in _people(comp).items():
+                                         growth, person, priority(row)))
+        for (person, level), segments in schedules(comp).items():
             for earlier, later in zip(segments, segments[1:]):
                 if later.from_date <= earlier.from_date:
                     raise BeansError(
                         f"component {heading!r} stream dates must be strictly "
-                        "ascending" + (f" for {person}" if person else ""))
+                        "ascending" + (f" for {person}" if person else "")
+                        + (f" for each {level}" if ri is not None else ""))
     elif di is not None:
         for row in rows:
-            comp.flows.append((parse_date(_cell(row, di)),
-                               parse_amount(_cell(row, ai), decimals)))
+            comp.flows.append(Flow(parse_date(_cell(row, di)),
+                                   parse_amount(_cell(row, ai), decimals),
+                                   priority(row)))
     else:
         raise BeansError(
             f"component {heading!r} stream table needs a 'From' or 'Date' "
             "column")
     return comp
+
+
+def parse_basis(text: str) -> str:
+    basis = text.strip().lower()
+    if basis not in BASES:
+        raise BeansError(f"invalid basis {text!r} "
+                         f"(expected {' or '.join(BASES)})")
+    return basis
 
 
 def _build_inputs(settings: dict[str, str],
@@ -985,6 +1200,10 @@ def _build_inputs(settings: dict[str, str],
             raise BeansError(f"{name} must be at least 1")
     return EconomicInputs(
         as_of=as_of,
+        basis=parse_basis(settings["basis"]) if "basis" in settings else None,
+        expected_inflation=(
+            parse_percent(settings["expected_inflation"], allow_negative=True)
+            if "expected_inflation" in settings else None),
         discount_rate=parse_percent(settings["discount_rate"]),
         lookback=lookback, work_years=work_years, live_years=live_years,
         **until,

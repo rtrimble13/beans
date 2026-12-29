@@ -196,6 +196,14 @@ rate without editing the file), so you can keep a `base.md` and diff it against 
 `retire-early.md` — the difference in economic net worth is the cost of that
 choice in today's dollars.
 
+## Year by year
+
+`beans economic schedule --file economic.md` lists the amounts behind those
+figures: pay, pension, spending and loan payments for each year. Mark spending
+and obligations as a `need`, a `want` or a `wish`, and the statement also says
+where you stand if you paid for the needs alone. The
+[manual](../MANUAL.md#schedule--the-amounts-year-by-year) covers both.
+
 ## What just happened
 
 - The **economic balance sheet** extends the accounting one with the present

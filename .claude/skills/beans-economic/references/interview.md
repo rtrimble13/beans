@@ -209,6 +209,9 @@ These need a decision, not a default:
 
 - **`basis`** — `real` unless the user says otherwise. Every rate below, and
   every growth rate on a line, follows it.
+- **`expected_inflation`** — only for a real plan whose books hold a loan with
+  terms, and only for the yearly schedule. Ask for the figure and its source. It is
+  not `inflation`, below.
 - **`discount_rate`** — read `sensitivity.md` before advising on this one. It
   discounts *both* sides, and the answer is not monotonic in it. On a real
   basis use a real yield, such as the 20-year TIPS yield. On a nominal basis use

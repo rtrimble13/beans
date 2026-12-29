@@ -346,8 +346,100 @@ def test_an_older_beans_is_refused_not_half_read(monkeypatch):
     with pytest.raises(econ_io.BeansCommandError, match="upgrade to beans"):
         econ_io.run_plan("plan.md")
     assert econ_preflight._too_old("beans 1.5.0") == (
-        "beans 1.5.0 is too old for this skill: upgrade to beans 1.6.0 or "
+        "beans 1.5.0 is too old for this skill: upgrade to beans 1.7.0 or "
         "later")
+
+
+# -- needs, wants and wishes --------------------------------------------------
+
+GOALS = {"consumption": {"mode": "stream", "segments": [
+             {"from": "2026-12-01", "amount": "7000", "priority": "need"},
+             {"from": "2046-12-01", "amount": "6000", "priority": "need"},
+             {"from": "2026-12-01", "amount": "1500", "priority": "want"},
+             {"from": "2040-01-01", "amount": "0", "priority": "want"}]},
+         "other": {"mode": "stream", "flows": [
+             {"date": "2031-09-01", "amount": "120000", "priority": "want"},
+             {"date": "2046-12-01", "amount": "110000", "priority": "need"}]},
+         "bequest": {"mode": "scalar", "amount": "100", "years": 40,
+                     "priority": "wish"}}
+
+
+def _goals():
+    return _copy(HOUSEHOLD, lines={**HOUSEHOLD["lines"], **GOALS},
+                 settings={**HOUSEHOLD["settings"],
+                           "expected_inflation": "2.2%"})
+
+
+def test_priorities_and_the_basis_reach_beans(books, tmp_path):
+    plan = tmp_path / "plan.md"
+    plan.write_text(build_config.render(build_config.validate(_goals())))
+    schedule = econ_io.run_json(["economic", "schedule", "--file", str(plan)],
+                                ledger=books)
+    assert (schedule["basis"], schedule["expected_inflation_pct"]) == (
+        "real", "2.2")
+    assert {(r["line"], r["priority"]) for r in schedule["rows"]
+            if r["column"] in ("spending", "obligations")} == {
+        ("consumption", "need"), ("consumption", "want"),
+        ("other", "need"), ("other", "want"), ("bequest", "wish")}
+    assert schedule["periods"][0]["spending"] == {
+        "need": "84000.00", "want": "18000.00", "wish": "0.00",
+        "unmarked": "0.00"}
+    # A basis nobody stated is not written down as one.
+    settings = {k: v for k, v in HOUSEHOLD["settings"].items()
+                if k != "basis"}
+    assert "| basis |" not in build_config.render(build_config.validate(
+        _copy(HOUSEHOLD, settings=settings)))
+
+
+def test_priorities_survive_every_scenario_and_a_roll_forward(books,
+                                                              tmp_path):
+    code, result = _run(_goals(), tmp_path, books)
+    assert code == 0
+    row = _by_name(result)["higher-spending"]
+    raised = econ_io.run_plan(str(tmp_path / row["document"]), ledger=books)
+    base = econ_io.run_plan(str(tmp_path / "ebs-base.md"), ledger=books)
+    for name in ("need", "want"):
+        assert abs(Decimal(raised["by_priority"]["consumption"][name])
+                   - Decimal(base["by_priority"]["consumption"][name])
+                   * Decimal("1.1")) < 1
+    out = tmp_path / "rolled.md"
+    assert roll_forward.main(["roll", str(tmp_path / "ebs-base.md"), "--to",
+                              "2027-11-30", "-o", str(out), "-f", books]) == 0
+    rolled = econ_io.run_plan(str(out), ledger=books)
+    assert {kind: set(split) for kind, split in
+            rolled["by_priority"].items()} == {
+        "consumption": {"need", "want"}, "other": {"need", "want"},
+        "bequest": {"wish"}}
+
+
+def test_moving_retirement_leaves_a_want_that_ends_on_its_own_date(tmp_path):
+    """Only the schedule that changes with work moves. A want that stops in
+    2040 still does when work stops in 2036."""
+    text = build_config.render(build_config.validate(_goals()))
+    moved = plan_doc.Plan(plan_doc.Plan(text).work_stops_moved(
+        -10, date(2026, 11, 30)))
+    line = moved.lines["consumption"]
+    assert {name: [row[0] for _, row in rows]
+            for name, rows in line.schedules().items()} == {
+        "need": ["2026-12-01", "2036-12-01"],
+        "want": ["2026-12-01", "2040-01-01"]}
+
+
+@pytest.mark.parametrize("kind,line,why", [
+    ("consumption", {"mode": "auto", "priority": "nice"}, "not a priority"),
+    ("income", {"mode": "auto", "priority": "need"}, "only spending"),
+    ("consumption", {"mode": "stream", "segments": [
+        {"from": "2026-12-01", "amount": "1", "priority": "need"},
+        {"from": "2030-12-01", "amount": "1"}]}, "every row a priority"),
+    ("other", {"mode": "stream", "priority": "want", "flows": [
+        {"date": "2030-12-01", "amount": "1", "priority": "need"}]},
+     "not both"),
+])
+def test_priorities_that_cannot_be_meant_are_refused(kind, line, why):
+    with pytest.raises(build_config.InvalidAnswers, match=why):
+        build_config.validate({"as_of": "2026-11-30",
+                               "settings": {"discount_rate": "3%"},
+                               "lines": {kind: line}})
 
 
 # -- rolling forward ---------------------------------------------------------
