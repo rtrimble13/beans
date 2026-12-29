@@ -59,6 +59,10 @@ The six `lines` keys are exactly: `income`, `consumption`, `pension`,
 | `stream` | a piecewise schedule, one for each person, **or** dated lump sums | exactly one of `segments`, `people` or `flows` |
 | `none` | excluded — modelled as zero | nothing, but give a `note` |
 
+A `scalar` line without `years` runs to the end of the plan: `work_years` or
+`work_until` for income, `live_years` or `live_until` for the rest. It follows
+when a scenario moves that end. Give `years` only to a line that ends sooner.
+
 An `auto` line leaves out investment income and interest on debt, which are
 already on the balance sheet. `settings.exclude` leaves out more accounts, and
 `settings.include` counts ones it would leave out. Each is a list of account

@@ -409,12 +409,9 @@ def render(spec: dict) -> str:
                     ""]
 
         if line["mode"] == "scalar":
-            until, years = (("work_until", "work_years") if kind == "income"
-                            else ("live_until", "live_years"))
-            if line["years"] is not None:
-                years = line["years"]
-            else:                      # blank: the line runs to the end date
-                years = "" if until in spec["ends"] else ints[years]
+            # Blank when the household gave none: the line then runs to the end
+            # of the plan, and follows it when a scenario moves that.
+            years = "" if line["years"] is None else line["years"]
             out += ["| Amount (monthly) | Growth | Years |",
                     "|---|---|---|",
                     f"| {line['amount']} | {eio.rate_str(line['growth'])} "
