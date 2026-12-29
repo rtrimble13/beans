@@ -14,6 +14,7 @@ from decimal import Decimal
 
 import pytest
 
+from beans import economic
 from tests.conftest import post
 from tests.test_skill_scripts import (ECONOMIC_SCRIPTS, _load, build_config,
                                       econ_io, econ_preflight, plan_doc,
@@ -238,6 +239,27 @@ def test_an_estimated_line_is_varied_from_its_estimate(tmp_path):
     (income,) = [r for r in row["lines"] if r["field"] == "human_capital"]
     assert abs(Decimal(income["other"]) - Decimal(income["base"])
                * Decimal("0.8")) <= Decimal("0.01")
+
+
+def test_a_flat_amount_runs_to_the_end_of_the_plan_in_every_scenario(
+        books, tmp_path):
+    """No years on the line means the plan's own horizon, also when a scenario
+    makes that longer. The scenario changes the setting and not the line."""
+    flat = _copy(HOUSEHOLD, lines={
+        **HOUSEHOLD["lines"],
+        "consumption": {"mode": "scalar", "amount": "8000"},
+        "bequest": {"mode": "scalar", "amount": "100", "years": 10}})
+    code, result = _run(flat, tmp_path, books)
+    assert code == 0
+    row = _by_name(result)["longer-life"]
+    assert row["differs_in"] == ["settings.live_years"]
+    base, longer = (econ_io.run_plan(str(tmp_path / name), ledger=books)
+                    for name in ("ebs-base.md", row["document"]))
+    # Spending goes on for the five years more, and the ten-year line does not.
+    for data, years in ((base, 52), (longer, 57)):
+        assert Decimal(data["future_consumption"]) == Decimal(
+            economic.pv_annuity(8000_00, Decimal("0.025"), years * 12)) / 100
+    assert base["other_obligations"] == longer["other_obligations"]
 
 
 def test_scenarios_never_overwrite_and_can_be_run_again(books, tmp_path):
