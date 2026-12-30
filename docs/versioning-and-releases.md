@@ -96,7 +96,8 @@ Run it locally before pushing. A pull request that changes only documentation, t
 ```text
 PR with version bump ──► CI passes ──► merge to main ──► release workflow
                                                           1. plan: is v<version> already tagged?  yes → stop
-                                                          2. run the tests, build the sdist and wheel, twine check
+                                                          2. run the tests, unless the pull request already tested
+                                                             exactly these files; build the sdist and wheel, twine check
                                                           3. publish to PyPI (Trusted Publishing)
                                                           4. create the tag v<version> at the merge commit and the
                                                              GitHub release, with the changelog section as notes,

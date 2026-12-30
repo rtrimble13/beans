@@ -4,7 +4,8 @@
 # CI's version gate makes every pull request that changes shipped files raise
 # both. On a push to main this workflow asks `scripts/release.py plan` whether
 # that version already has a v<version> tag. If it does, nothing happens. If
-# not, it tests and builds the distributions, publishes them to PyPI through
+# not, it tests (unless the pull request already tested exactly these files)
+# and builds the distributions, publishes them to PyPI through
 # Trusted Publishing (OIDC, no stored token), and then creates the tag and the
 # GitHub release, with the changelog section as the notes. Nobody tags by
 # hand. See docs/versioning-and-releases.md.
@@ -58,6 +59,11 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To ask whether the pull request tested these files.
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -65,7 +71,16 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install -e ".[dev,ai,mcp,release]" --quiet
+      # The pull request usually tested exactly these files (already_tested.sh says when it
+      # did not). Only then does the suite not run again here.
+      - name: Did the pull request test these files?
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/already_tested.sh ci.yml
+
       - name: Test
+        if: steps.tested.outputs.tested != 'true'
         run: pytest -q
       - name: Check the package reports the planned version
         env:
