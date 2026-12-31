@@ -25,8 +25,13 @@ What no tool can know goes in the notes, all optional:
 {
   "household": "Example",
   "not_for_sale": ["Assets:Home"],
+  "conditional": {"Assets:Investments:IRA": "Before 59½, usually a tax of 10% on top"},
   "estimated_balances": {"Assets:Home": "The owners' estimate, November 2026"},
-  "left_out": ["Tax on the retirement accounts: the adviser has no estimate."],
+  "left_out": [
+    "Tax on the retirement accounts: the adviser has no estimate.",
+    {"what": "Replacing the car", "amount": 38000, "every": "once",
+     "source": "The household, in the interview of 3 December"}
+  ],
   "questions": {
     "financial_plan": ["How would the household replace Alex's pay?"],
     "investment_policy": ["Does the pay depend on the market the portfolio holds?"]
@@ -40,8 +45,18 @@ What no tool can know goes in the notes, all optional:
 - `not_for_sale` shows those assets apart, and gives economic net worth without
   them. `estimated_balances` marks a balance in the books that is an estimate,
   with its source. A parent account covers those under it.
+- `conditional` shows apart the accounts that can be used only under conditions,
+  such as a retirement account before a certain age or money for college, each
+  with its condition. Without it they are counted among the assets that could be
+  used, which a reader takes to mean now.
+- `left_out` takes a sentence, or an amount with its source. `every` is `once`,
+  `month` or `year`. The report gives the amount as not counted, and a question
+  may then refer to it. Always look at three costs that have no line of their
+  own: the yearly tax on interest and dividends, an adviser's fee, and a tax
+  credit that ends when a child reaches an age.
 - A figure in a note is refused unless the report already has it. Dates are
-  fine. Say anything else in words, or run the scenario that gives it.
+  fine. Say anything else in words, or run the scenario that gives it. The size of
+  something left out goes in `left_out`, as above.
 - The scenarios raise the questions, and you write them. Ask what the household
   has to decide, and do not recommend a product.
 - Without `reviewed_by` the report says it is a draft. If the preparer reviews

@@ -152,8 +152,10 @@ def test_pure_transfers_reach_the_projected_balance_sheet(household):
     for name, monthly in (("Assets:Savings", 300_00),
                           ("Assets:Investments:Brokerage", 500_00)):
         grew = data["assets"][name] - now["assets"][name]
-        # Four months of run-rate: the part-elapsed month plus three.
-        assert grew == pytest.approx(4 * monthly, abs=100)
+        # Four months of run-rate: the part-elapsed month plus three. On a
+        # month's last day nothing of it is left, so three.
+        left = (date.today() + timedelta(days=1)).day != 1
+        assert grew == pytest.approx((3 + left) * monthly, abs=100)
 
 
 def test_projected_cash_is_not_just_accumulated_net_income(household):

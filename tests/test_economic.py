@@ -588,6 +588,33 @@ DATED = COUPLE.replace("| work_years | 20 |", "| work_until | 2046-11-30 |") \
     .replace("| live_years | 52 |", "| live_until | 2078-11-30 |")
 
 
+FROM_THE_FIRST = """# Plan
+## Settings
+| Field | Value |
+|---|---|
+| as_of | 2026-11-30 |
+| discount_rate | 0% |
+| live_until | {end} |
+## Future consumption
+Mode: stream
+| From (date) | Amount (monthly) | Growth |
+|---|---|---|
+| {start} | 100 | 0% |
+"""
+
+
+@pytest.mark.parametrize("start,end,months", [
+    ("2026-12-01", "2027-11-30", 12),  # the 1st to a plan's end on the 30th
+    ("2026-11-30", "2027-11-30", 12),  # and the same from the as-of date
+    ("2026-11-01", "2027-11-30", 12),  # begun already
+    ("2027-06-01", "2027-11-30", 6), ("2027-06-15", "2027-11-30", 5),
+    ("2027-06-01", "2027-11-29", 5),   # the horizon itself has 11
+    ("2027-12-01", "2027-11-30", 0)])
+def test_a_schedule_has_its_last_month(led, start, end, months):
+    data = _value(led, FROM_THE_FIRST.format(start=start, end=end))
+    assert data["future_consumption"] == months * 100_00
+
+
 def test_an_end_date_is_the_same_horizon_and_stays_put(led):
     years, dated = _value(led, COUPLE), _value(led, DATED)
     for key in ("human_capital", "future_consumption", "live_months",
