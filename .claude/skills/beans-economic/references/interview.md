@@ -173,6 +173,12 @@ and enter it as a `flows` lump sum or a schedule of payments. Do not work out a
 rate for them. If they do not know, or it is small, say in the note that the tax
 is not modelled and why.
 
+**Ask which balance the estimate is for.** An estimate on today's balance is
+dated the as-of date, although the tax is paid later: the account grows until
+then, the tax grows with it, and at one discount rate the two cancel. Dated 20
+years away, today's estimate is discounted and nothing has grown, so it counts
+too little. An estimate on the later balance keeps its own date.
+
 `scalar` for a recurring commitment with an end (`years`), `flows` for dated
 one-offs.
 

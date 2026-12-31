@@ -174,8 +174,8 @@ Security statements quote them.
 | Amounts that start later | Today's dollars | Dollars of that year |
 
 Mixing them is the easiest way to get a wrong answer that looks right. On one
-plan, all real gives $1,483,374 and all nominal $1,491,764. A real discount
-rate with spending inflated at 2% gives −$48,934.
+plan, all real gives $1,482,555 and all nominal $1,490,966. A real discount
+rate with spending inflated at 2% gives −$53,482.
 
 Ask for the discount rate's source and date as well, and record both.
 

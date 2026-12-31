@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from collections import namedtuple
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import re
@@ -259,9 +259,18 @@ def segment_payments(segments: list[Segment], as_of: date, horizon_end: date
         last = i + 1 == len(ordered)
         seg_end = horizon_end if last else ordered[i + 1].from_date
         # A row in effect today runs for every payment up to the horizon,
-        # month ends included, exactly as an annuity over it would.
-        n = (_payments_by(seg_start, seg_end) if last and seg_start == as_of
-             else _months_between(seg_start, seg_end))
+        # month ends included, exactly as an annuity over it would. A later
+        # last row runs through the horizon's last day, so that a row from the
+        # 1st to a plan's end on the 30th has its last month, and never past
+        # the payments the horizon itself holds.
+        if not last:
+            n = _months_between(seg_start, seg_end)
+        elif seg_start == as_of:
+            n = _payments_by(seg_start, seg_end)
+        else:
+            n = min(_months_between(seg_start, seg_end + timedelta(days=1)),
+                    _payments_by(as_of, seg_end)
+                    - _months_between(as_of, seg_start))
         if n <= 0:
             continue
         # If the segment began before as_of, its amount has already grown from

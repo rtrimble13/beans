@@ -4,6 +4,18 @@ Every release of `beans` (published on PyPI as `beans-ledger`), newest first. Th
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-31
+
+### Fixed
+
+- **`beans economic` no longer drops the last month of a schedule that begins on the 1st when the plan ends on the last day of a month. This moves reported figures.** A plan from 30 November 2026 to 30 November 2078 has 624 months, and a line starting on 1 December 2026 was given 623 payments. On a household spending 3,000 a month more than its benefits in the last year, economic net worth falls by about 800 at 2.5%. The same line entered as one amount, or starting on the as-of date, was counted correctly and does not change. `bs`, `npv` and `schedule` are all affected ([#62](https://github.com/rtrimble13/beans/issues/62)).
+- The `beans-economic` skill's report can say how large something left out is. `left_out` takes an amount with its source, which was refused before.
+- The `beans-economic` skill's report shows apart the accounts that can be used only under conditions, named in `conditional`. They were counted among the assets that could be used.
+
+### Changed
+
+- The `beans-economic` skill asks which balance an estimate of tax on retirement accounts is for. An estimate on today's balance is dated today, because the account grows as fast as the estimate is discounted.
+
 ## [1.7.0] - 2026-12-29
 
 ### Added

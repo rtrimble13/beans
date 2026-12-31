@@ -120,8 +120,8 @@ def test_one_file_gives_every_scenario_and_one_table(books, tmp_path, capsys):
     # The figures the procedure publishes for this household.
     assert {name: thousands(row["economic_net_worth"])
             for name, row in rows.items() if "loss" not in name} == {
-        "lower-income": 966, "early-stop": 946, "higher-spending": 1203,
-        "lower-benefits": 1339, "longer-life": 1437, "lower-rate": 1350,
+        "lower-income": 965, "early-stop": 945, "higher-spending": 1202,
+        "lower-benefits": 1338, "longer-life": 1436, "lower-rate": 1349,
         "higher-rate": 1563}
     assert Decimal(rows["loss-of-alex"]["economic_net_worth"]) < 0
     # Each document changes what it says it changes, and nothing else.
@@ -143,7 +143,7 @@ def test_one_file_gives_every_scenario_and_one_table(books, tmp_path, capsys):
     survivor = plan_doc.Plan((tmp_path / "ebs-loss-of-alex.md").read_text())
     assert list(survivor.lines["income"].schedules()) == ["Sam"]
     table = capsys.readouterr().out
-    assert "Loss of an earner: Alex" in table and "1,483,374.12" in table
+    assert "Loss of an earner: Alex" in table and "1,482,555.41" in table
 
 
 def test_facts_not_given_are_reported_and_never_filled_in(books, tmp_path):
@@ -489,12 +489,12 @@ def test_rolling_forward_keeps_the_end_date_and_nothing_else_moves(
     assert plan.differs_from(plan_doc.Plan(before)) == [
         "settings.as_of", "settings.live_until", "settings.live_years",
         "settings.work_until", "settings.work_years"]
-    # Leaving 52 years in place adds a year of spending: $9,958 here.
+    # Leaving 52 years in place adds a year of spending: $9,938 here.
     right = econ_io.run_plan(str(rolled), ledger=books)
     wrong = econ_io.run_plan(str(last_year), "--as-of", "2027-11-30",
                              ledger=books)
     assert Decimal(right["economic_net_worth"]) \
-        - Decimal(wrong["economic_net_worth"]) == Decimal("9958.49")
+        - Decimal(wrong["economic_net_worth"]) == Decimal("9937.77")
     # The comments and notes are kept, and an existing file is not touched.
     assert "The household's budget." in rolled.read_text()
     assert "EXCLUDED LINES" in rolled.read_text()
@@ -748,6 +748,48 @@ def test_a_typed_figure_is_refused(filed, tmp_path, capsys):
     assert filed(notes) == 2
     assert "9999" in capsys.readouterr().err
     assert not (tmp_path / "report.md").exists()
+
+
+CAR = {"what": "Replacing the car", "amount": 38000, "every": "once",
+       "source": "The household, in the interview"}
+
+
+def test_what_is_left_out_can_have_a_size(filed, tmp_path):
+    notes = {**NOTES, "left_out": ["Furniture: no estimate.", CAR],
+             "questions": {"financial_plan": ["Who pays the 38,000?"]}}
+    assert filed(notes) == 0
+    text = (tmp_path / "report.md").read_text()
+    assert "- **Replacing the car:** 38,000 once, not counted above. " \
+        "Source: The household, in the interview." in text
+    assert "- Furniture: no estimate." in text
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"source": ""}, "`source`"), ({"every": "decade"}, "`every` must be"),
+    ({"amount": "about 38,000"}, "not an amount"),
+    ({"amount": -1}, "not an amount"), ({"when": "2031"}, "unknown key"),
+    ({"what": "Car of 39,000"}, "39000")])
+def test_a_size_without_its_source_is_refused(filed, tmp_path, capsys, change,
+                                              why):
+    assert filed({**NOTES, "left_out": [{**CAR, **change}]}) == 2
+    assert why in capsys.readouterr().err
+    assert not (tmp_path / "report.md").exists()
+
+
+def test_money_with_conditions_is_not_shown_as_money_to_use(filed, tmp_path,
+                                                            capsys):
+    notes = {**NOTES, "conditional": {
+        "Assets:Investments:IRA": "Before 59½, usually a tax of 10% on top."}}
+    assert filed(notes) == 0
+    text = (tmp_path / "report.md").read_text()
+    assert "| Assets that could be used | 340,000.00 |" in text
+    assert "| Assets that can be used only under conditions | 620,000.00 |" \
+        in text
+    assert "| 620,000.00 | Records. Before 59½, usually a tax of 10% on " \
+        "top |" in text
+    twice = {**notes, "conditional": {"Assets:Home": "Sold first."}}
+    assert filed(twice, out="twice.md") == 2
+    assert "named twice" in capsys.readouterr().err
 
 
 def test_the_report_refuses_results_from_other_books(filed, books, tmp_path,

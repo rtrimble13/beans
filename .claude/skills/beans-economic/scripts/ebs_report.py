@@ -19,6 +19,9 @@ report already has it.
 An update adds `--change`, from `roll_forward.py explain`. An existing report is
 never overwritten. Run again with nothing changed, it says so and writes
 nothing, which is how a reviewer proves the report still matches its files.
+What is left out can have a size, which no output has. It is then given apart,
+as an amount with its source, and never inside a sentence.
+
 The notes are described in `references/report.md`.
 """
 
@@ -30,7 +33,7 @@ import json
 import os
 import sys
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import econ_io as eio
@@ -52,11 +55,13 @@ CHANGE_NAMES = {"human_capital": "future income",
                 "other_obligations": "other obligations",
                 "financial_capital": "assets",
                 "financial_liabilities": "debts"}
-NOTE_KEYS = {"household", "not_for_sale", "estimated_balances", "left_out",
-             "questions", "prepared_by", "prepared_on", "reviewed_by",
-             "reviewed_on", "sop_version"}
+NOTE_KEYS = {"household", "not_for_sale", "conditional",
+             "estimated_balances", "left_out", "questions", "prepared_by",
+             "prepared_on", "reviewed_by", "reviewed_on", "sop_version"}
 QUESTIONS = {"financial_plan": "For the financial plan",
              "investment_policy": "For the investment policy statement"}
+LEFT_OUT_KEYS = {"what", "amount", "every", "source"}
+EVERY = {"once": "once", "month": "a month", "year": "a year"}
 TOP_DRIVERS = 3
 
 
@@ -90,7 +95,9 @@ def check_typed(notes: list[str], report: str) -> None:
             raise ReportError(
                 f"the note {text!r} gives a figure that no output has: "
                 f"{', '.join(map(str, stray))}. Every figure comes from a "
-                "tool: cite one the report gives, or say it in words")
+                "tool: cite one the report gives, or say it in words. For "
+                "something left out, give `what`, `amount`, `every` and "
+                "`source` apart")
 
 
 # -- inputs ------------------------------------------------------------------
@@ -123,6 +130,31 @@ def read_notes(path: str | None) -> dict:
                 raise ReportError(f"{key}: {notes[key]!r} is not a YYYY-MM-DD "
                                   "date")
     return notes
+
+
+def sized(row: dict) -> str:
+    """What is left out, with how large it is and who says so."""
+    unknown = set(row) - LEFT_OUT_KEYS
+    if unknown:
+        raise ReportError(f"left_out: unknown key(s) "
+                          f"{', '.join(sorted(unknown))}. Expected "
+                          f"{', '.join(sorted(LEFT_OUT_KEYS))}")
+    what = _text(row.get("what") or "")
+    if not what or not row.get("source"):
+        raise ReportError("left_out: an amount needs `what` it is and its "
+                          "`source`")
+    if row.get("every") not in EVERY:
+        raise ReportError(f"left_out, {what!r}: `every` must be "
+                          f"{', '.join(EVERY)}")
+    try:
+        amount = Decimal(str(row.get("amount")).replace(",", ""))
+    except InvalidOperation:
+        amount = Decimal("NaN")
+    if not amount.is_finite() or amount <= 0:
+        raise ReportError(f"left_out, {what!r}: {row.get('amount')!r} is not "
+                          "an amount")
+    return (f"**{what}:** {amount:,f} {EVERY[row['every']]}, not counted "
+            f"above. Source: {_text(row['source']).rstrip('.')}.")
 
 
 def skill_digest() -> str:
@@ -206,14 +238,25 @@ def statement(data: dict) -> list[str]:
     if not isinstance(estimated, dict):
         raise ReportError("estimated_balances must give each account the "
                           "source of its estimate")
+    conditions = notes.get("conditional") or {}
+    if not isinstance(conditions, dict):
+        raise ReportError("conditional must give each account its condition")
     everything = {**sheet["assets"], **sheet["liabilities"]}
     guessed = {account: _text(why) for name, why in estimated.items()
                for account in _listed([name], everything,
                                       "estimated_balances")}
     kept = _listed(notes.get("not_for_sale") or [], sheet["assets"],
                    "not_for_sale")
-    kept_total = sum((eio.dec(sheet["assets"][a]) for a in set(kept)),
-                     Decimal(0))
+    tied: dict[str, str] = {}
+    for name, why in conditions.items():
+        for account in _listed([name], sheet["assets"], "conditional"):
+            if account in kept or account in tied:
+                raise ReportError(f"conditional: {account} is named twice, "
+                                  "here or in not_for_sale")
+            tied[account] = _text(why).rstrip(".")
+    kept_total, tied_total = (sum((eio.dec(sheet["assets"][a]) for a in
+                                   set(names)), Decimal(0))
+                              for names in (kept, tied))
     capital = eio.dec(base["financial_capital"])
     if capital != sum(map(eio.dec, sheet["assets"].values())):
         raise ReportError("the balance sheet and the economic balance sheet "
@@ -231,11 +274,16 @@ def statement(data: dict) -> list[str]:
         for name, amount in balances.items():
             if only(name):
                 row(f"&nbsp;&nbsp;{name}", amount,
-                    f"Estimate: {guessed[name]}" if name in guessed
-                    else "Records")
+                    (f"Estimate: {guessed[name]}" if name in guessed
+                     else "Records")
+                    + (f". {tied[name]}" if name in tied else ""))
 
-    row("Assets that could be used", capital - kept_total)
-    accounts(sheet["assets"], lambda name: name not in kept)
+    row("Assets that could be used", capital - kept_total - tied_total)
+    accounts(sheet["assets"], lambda name: name not in kept
+             and name not in tied)
+    if tied:
+        row("Assets that can be used only under conditions", tied_total)
+        accounts(sheet["assets"], lambda name: name in tied)
     if kept:
         row("Assets not meant to be sold", kept_total)
         accounts(sheet["assets"], lambda name: name in kept)
@@ -393,7 +441,8 @@ def left_out(data: dict) -> list[str]:
             f"of the estimate as {row['why']}."
             for split in base["run_rate_accounts"].values()
             for row in split["left_out"]]
-    out += [f"- {_text(text)}" for text in data["notes"].get("left_out") or []]
+    out += [f"- {sized(row) if isinstance(row, dict) else _text(row)}"
+            for row in data["notes"].get("left_out") or []]
     warnings = data["scenarios"]["base"]["warnings"]
     if warnings:
         out += ["", "**Not answered when the document was written:**", ""]
@@ -508,8 +557,11 @@ def render(data: dict) -> str:
         out += [f"## {number}. {title}", "", *section(data), ""]
     text = "\n".join(out).rstrip() + "\n"
 
+    # An amount given apart, and an age or a share in a condition, are stated
+    # as such with their source. The sentences are held to the outputs.
     typed = [_text(note) for note in (
-        *(notes.get("left_out") or []),
+        *(row if isinstance(row, str) else row.get("what", "")
+          for row in notes.get("left_out") or []),
         *(notes.get("estimated_balances") or {}).values(),
         *(q for asked in (notes.get("questions") or {}).values()
           for q in asked))]
